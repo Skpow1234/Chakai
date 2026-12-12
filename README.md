@@ -24,6 +24,7 @@ All project documentation lives in [`docs/`](docs/).
 
 - `CHANGELOG.md` — release notes
 - `Containerfile` — Linux gcc build/test image for Podman or Docker
+- `CONTRIBUTING.md` - rules: compile and test before pushing; at least 5 unit tests per feature (read it before contributing)
 
 ## How to reference these docs
 
