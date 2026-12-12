@@ -89,9 +89,10 @@ Contract-level decisions that are **not** made yet:
 - Type of the `term` argument of `chakai_run` (the sketch uses `void *` with a
   `KuchiTerm*` comment) and whether Chakai opens/closes the terminal itself or
   the caller does.
-- Concrete type of the `view` output buffer (`void *out_buf` in the sketch;
-  "Irodori/Kuchi buffer"), which depends on Kuchi's still-open frame type for
-  `kuchi_present`.
+- Concrete type of the `view` output buffer (`void *out_buf` in the sketch).
+  Kuchi v0.1.0 decided that `kuchi_present` takes a UTF-8 ANSI string
+  (`const char *` + length), so `view` most likely produces an Irodori-styled
+  string; the exact type is still to be confirmed.
 - Layout and construction of `ChakaiMsg` / `ChakaiCmd` (opaque vs public
   structs) and the batch command API.
 - Error code set returned by `chakai_run`.
