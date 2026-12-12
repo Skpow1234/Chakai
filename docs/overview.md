@@ -22,7 +22,11 @@ A small **program runtime** that:
 Apps depend on Chakai. Widgets (**Ishidatami**) and forms (**Toi**) are
 Chakai citizens, not alternate frameworks.
 
-### In scope (MVP → v1)
+Chakai is an independent repo, consumable by git tag (`Chakai::chakai`). What it
+requires from upstream is listed in [relations.md](relations.md#requires);
+cloning this repo alone is enough to build and unit-test it.
+
+### In scope (MVP → v1; upstream per [relations.md](relations.md#requires))
 
 | Area | Details |
 |------|---------|
