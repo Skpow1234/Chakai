@@ -1,7 +1,12 @@
 # Chakai - Local development
 
-How to build, test and run Chakai locally. The commands assume the project
-has a `CMakeLists.txt` (planned; see [architecture.md](architecture.md) for the layout).
+How to build, test and run Chakai locally. See [architecture.md](architecture.md) for the layout.
+
+Useful CMake options: `CHAKAI_WARNINGS_AS_ERRORS` (default OFF), `CHAKAI_BUILD_TESTS` and
+`CHAKAI_BUILD_EXAMPLES` (default ON only when Chakai is the top-level project, so consumers
+that fetch Chakai build just the library). Build outputs: the static library `chakai`
+(alias `Chakai::chakai`) and, with examples on, the `counter` demo
+(`build-linux/counter`; run it in a real terminal).
 
 ## Quick start (this repo only)
 
@@ -48,8 +53,7 @@ Chakai's dependencies, kinds and minimum versions are listed in
 [relations.md](relations.md#requires). Both (Kuchi, Irodori) are hard
 dependencies of the core.
 
-They are resolved with CMake `FetchContent` by git tag. Planned
-`cmake/Dependencies.cmake`:
+They are resolved with CMake `FetchContent` by git tag. `cmake/Dependencies.cmake`:
 
 ```cmake
 # cmake/Dependencies.cmake
@@ -71,7 +75,12 @@ FetchContent_MakeAvailable(irodori) # provides Irodori::irodori
   the command line, e.g. `-DKUCHI_TAG=v0.1.0`.
 - **Bootstrap rule:** until the first tag of a dependency exists, the default
   pin is `main`. This is temporary; switch the default to the tag as soon as it
-  exists.
+  exists. Both `v0.1.0` tags exist, so the defaults are `v0.1.0`.
+- **Private upstream repos:** `FetchContent` needs git to be able to clone Kuchi and
+  Irodori. If they are not public, an anonymous container (the Podman image, a CI runner)
+  cannot clone them; clone the tags next to the repo (or inside an ignored `build-*`
+  folder) and use the `FETCHCONTENT_SOURCE_DIR_*` overrides below, or give CI a read token
+  (see `.github/workflows/ci.yml`).
 - Optional dependencies would be separate optional targets using
   `CHAKAI_WITH_<DEP>` options (default OFF) and are never required to build the
   core. Chakai currently has none.
@@ -133,19 +142,28 @@ Upstream headers (and, for Irodori, the real code) are fetched at the pinned tag
 
 | Tier | CTest label | Needs | Tests |
 |------|-------------|-------|-------|
-| Unit | `unit` | no terminal, no network peers | update/view loop, quit/tick/resize handling, command dispatch, all driven through `kuchi_fake` |
-| Integration | `integration` | real Kuchi and a real tty | the two demos, `counter` and `static_menu`, run through the real runtime on a real terminal |
+| Unit | `unit` | no terminal, no network peers | update/view loop, quit/timeout/resize handling, command constructors, view buffer, all driven through `kuchi_fake` (M1 adds tick and batch) |
+| Integration | `integration` | real Kuchi and a real tty | the demos (`counter` now, `static_menu` from M1) run through the real runtime; `test_counter_pty` creates its own pseudo-terminal, so it needs no tty on the host (Linux only) |
 
-Run them with `ctest -L unit` and `ctest -L integration`.
+Run them with `ctest -L unit` and `ctest -L integration`. Each `TEST(...)` case of a
+`tests/test_*.c` file is its own CTest test named `<file>.<case>` (CMake scans the sources for
+them); run one with `ctest -R test_quit.quit_ends_the_loop_with_ok` or run a file's executable
+directly with the case name as its argument.
+
+Unit tests are built from the runtime objects plus `tests/fakes/kuchi_fake.c`; they never link
+libkuchi. To check flakiness of the integration tests: `ctest -L integration --repeat until-fail:20`.
 
 ### Fakes
 
 Fakes replace upstream behavior, never upstream headers: the Kuchi header always
 comes from the fetched Kuchi tag, so there is no drift.
 
-| Fake | Replaces upstream behavior | Minimal subset it must provide | Planned path |
-|------|----------------------------|--------------------------------|--------------|
-| `kuchi_fake` | In-memory Kuchi: a scripted queue of key / resize events goes in; presented frames are captured; open / restore calls are recorded | The Kuchi functions Chakai's runtime calls: `kuchi_open` / `kuchi_close` (open / restore), `kuchi_poll` (poll event), `kuchi_present`, `kuchi_size`, `kuchi_color_level` (caps); plus `kuchi_enter_alt` / `kuchi_leave_alt` if the runtime calls them | `tests/fakes/kuchi_fake.c` (+ `.h` for the test-side script/inspect API) |
+| Fake | Replaces upstream behavior | Minimal subset it must provide | Path |
+|------|----------------------------|--------------------------------|------|
+| `kuchi_fake` | In-memory Kuchi: a scripted queue of key / resize events (plus timeouts and poll errors) goes in; presented frames are captured; open / close / alt-screen calls are recorded in a call log; open, enter-alt and present failures can be injected | The Kuchi functions Chakai's runtime calls: `kuchi_open` / `kuchi_close` (open / restore), `kuchi_poll` (poll event), `kuchi_present`, `kuchi_size`, `kuchi_color_level` (caps); plus `kuchi_enter_alt` / `kuchi_leave_alt` (the runtime calls them) | `tests/fakes/kuchi_fake.c` (+ `kuchi_fake.h` for the test-side script/inspect API) |
+
+When the script runs out, `kuchi_poll` returns `KUCHI_ERR_IO` (closed input), so a program that
+forgets to quit fails instead of hanging. Call `kuchi_fake_reset()` at the start of every case.
 
 Irodori is pure (no I/O), so it is **not** faked; unit tests use the real
 Irodori fetched at the pinned tag.

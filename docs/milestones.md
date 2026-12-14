@@ -15,11 +15,17 @@ Authoritative dependency kinds: [relations.md](relations.md#requires).
 **Goal:** a minimal init/update/view loop that reads Kuchi key/resize events and exits cleanly.
 
 **Deliverables:**
-- [ ] `ChakaiProgram` + `chakai_run`
-- [ ] Key + resize msgs from Kuchi
-- [ ] Quit command restores terminal
+- [x] `ChakaiProgram` + `chakai_run`
+- [x] Key + resize msgs from Kuchi
+- [x] Quit command restores terminal
 
 **Exit:** counter demo (key increments, q quits).
+
+**Status (verified on Linux only):** `ctest -L unit` (83 cases against `kuchi_fake`) and
+`ctest -L integration` (the `counter` demo inside a Linux pseudo-terminal: keys, resize, `q` /
+Esc / Ctrl+C, terminal modes restored) pass under gcc. Not run: MSVC / Windows (the CI workflow
+is meant to build and unit-test there, but it has not run yet, and the Windows console backend has
+no automated tty test), and a real interactive terminal emulator by hand. Decisions: [contract.md](contract.md#decisions-made-in-m0).
 
 **Verify:** `ctest -L unit` passes (loop, quit and resize handling against `kuchi_fake`); on a real tty, the `counter` demo increments on a key press and `q` quits leaving the shell usable (`ctest -L integration`).
 

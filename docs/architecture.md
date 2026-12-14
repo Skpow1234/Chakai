@@ -4,30 +4,51 @@
 
 ```text
 chakai/
-  include/chakai/chakai.h
+  include/chakai/chakai.h   # the whole public surface
   src/
-    chakai_runtime.c
-    chakai_cmd.c
-    chakai_msg.c
+    chakai_runtime.c        # chakai_run loop, chakai_strerror
+    chakai_cmd.c            # chakai_cmd_none / chakai_cmd_quit
+    chakai_msg.c            # Kuchi event -> ChakaiMsg (internal)
+    chakai_view.c           # ChakaiView frame buffer (chakai_view_*)
+    chakai_internal.h       # internal declarations (not installed)
   cmake/
     Dependencies.cmake      # FetchContent: Kuchi, Irodori (pinned by tag)
   tests/
     fakes/
       kuchi_fake.c          # in-memory Kuchi (scripted events in, frames out)
+      kuchi_fake.h          # test-side script / inspect API
+    chakai_test.h           # tiny assert + test-case runner (no framework)
+    test_app.h              # recording test program shared by the loop tests
+    test_*.c                # unit tests (label unit), one file per feature
+    test_counter_pty.c      # runs the counter demo in a pty (label integration, Linux)
+    CMakeLists.txt
   examples/
-    counter.c
-    static_menu.c
+    counter.c               # M0 demo
+    static_menu.c           # planned (M1)
+  .github/workflows/ci.yml
   docs/
   CMakeLists.txt
   CHANGELOG.md
+  CONTRIBUTING.md
   Containerfile
   .gitignore
   README.md
 ```
 
+Everything above exists except `static_menu.c`, which is planned for M1. The runtime
+sources are built once as the CMake OBJECT library `chakai_objs`; the real static library
+`chakai` and the unit tests both reuse those objects (the tests with `kuchi_fake` instead of
+libkuchi). The decisions behind the M0 shape are in
+[contract.md](contract.md#decisions-made-in-m0).
+
 ---
 
 ## API sketch (C-shaped Elm)
+
+This is the original design sketch. The M0 implementation differs in small ways
+(`ChakaiMsg` / `ChakaiCmd` are public structs, `view` writes into a `ChakaiView *`,
+`term` is a `KuchiTerm *`, `chakai_cmd_tick` is not there yet); the real signatures are in
+`include/chakai/chakai.h` and the reasons in [contract.md](contract.md#decisions-made-in-m0).
 
 ```c
 typedef struct ChakaiMsg ChakaiMsg;
@@ -68,17 +89,18 @@ minimal subset `kuchi_fake` must provide (see [development.md](development.md#fa
 
 | Need | Kuchi function |
 |------|----------------|
-| Open / restore the terminal | `kuchi_open`, `kuchi_close` (plus `kuchi_enter_alt` / `kuchi_leave_alt` if used) |
+| Open / restore the terminal | `kuchi_open`, `kuchi_close`, `kuchi_enter_alt`, `kuchi_leave_alt` (all used in M0) |
 | Wait for an event (key / resize) | `kuchi_poll` |
 | Present a frame | `kuchi_present` |
-| Terminal size | `kuchi_size` |
-| Capabilities | `kuchi_color_level` |
+| Terminal size | `kuchi_size` (via `chakai_view_size`) |
+| Capabilities | `kuchi_color_level` (not called in M0; `kuchi_fake` provides it for M1) |
 
 ### Capability mapping
 
 Irodori does not depend on Kuchi and defines its own `irodori_color_level`.
 Chakai owns the mapping from Kuchi's `KuchiColorLevel` to `irodori_color_level`
 (one small function inside the runtime), so neither upstream knows the other.
+This lands with the M1 styling deliverable; v0.1.0 links Irodori but does not use it yet.
 
 ---
 

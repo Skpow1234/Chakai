@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# FetchContent clones Kuchi and Irodori by tag, so git must reach them. If those
+# repos are private, add a read-only token as the repository secret
+# UPSTREAM_READ_TOKEN; the step below then configures git to use it.
+env:
+  UPSTREAM_TOKEN: ${{ secrets.UPSTREAM_READ_TOKEN }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Git access to upstream repos (only if a token is configured)
+        if: env.UPSTREAM_TOKEN != ''
+        shell: bash
+        run: git config --global url."https://x-access-token:${UPSTREAM_TOKEN}@github.com/".insteadOf "https://github.com/"
+      - name: Configure
+        run: cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Debug -DCHAKAI_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build-linux
+      - name: Unit tests
+        run: ctest --test-dir build-linux -L unit --output-on-failure
+      - name: Integration tests (pty)
+        run: ctest --test-dir build-linux -L integration --output-on-failure
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Git access to upstream repos (only if a token is configured)
+        if: env.UPSTREAM_TOKEN != ''
+        shell: bash
+        run: git config --global url."https://x-access-token:${UPSTREAM_TOKEN}@github.com/".insteadOf "https://github.com/"
+      - name: Configure (MSVC)
+        run: cmake -S . -B build-msvc
+      - name: Build
+        run: cmake --build build-msvc --config Debug
+      - name: Unit tests
+        run: ctest --test-dir build-msvc -C Debug -L unit --output-on-failure
+      # The Windows console integration test is not run in CI (no interactive console).

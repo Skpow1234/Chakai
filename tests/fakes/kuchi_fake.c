@@ -1,0 +1,330 @@
+/* kuchi_fake: see kuchi_fake.h. Test code only; never linked into the real library. */
+#include "kuchi_fake.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define FAKE_MAX_SCRIPT 512
+#define FAKE_MAX_FRAMES 512
+#define FAKE_LOG_CAP    32768
+
+typedef enum { STEP_EVENT, STEP_TIMEOUT, STEP_ERROR } StepKind;
+
+typedef struct {
+    StepKind   kind;
+    KuchiEvent ev;
+    int        code;
+} Step;
+
+struct KuchiTerm {
+    int unused; /* the fake terminal handle is a single static object */
+};
+
+static struct KuchiTerm g_term;
+
+static Step   g_script[FAKE_MAX_SCRIPT];
+static size_t g_script_len;
+static size_t g_script_pos;
+
+static char  *g_frames[FAKE_MAX_FRAMES];
+static size_t g_frame_lens[FAKE_MAX_FRAMES];
+static size_t g_frame_count;
+
+static char   g_log[FAKE_LOG_CAP];
+static size_t g_log_len;
+
+static int g_cols, g_rows;
+static KuchiColorLevel g_color;
+static int g_open_rc, g_enter_alt_rc;
+static int g_present_fail_nth, g_present_fail_code;
+static int g_opens, g_closes, g_enters, g_leaves, g_polls, g_presents;
+static int g_last_timeout;
+static int g_is_open, g_in_alt;
+
+static void fatal(const char *msg)
+{
+    fprintf(stderr, "kuchi_fake: %s\n", msg);
+    abort();
+}
+
+void kuchi_fake_note(const char *tag)
+{
+    size_t n = strlen(tag);
+
+    if (g_log_len + n + 2 > FAKE_LOG_CAP) {
+        fatal("call log full");
+    }
+    if (g_log_len != 0) {
+        g_log[g_log_len++] = ' ';
+    }
+    memcpy(g_log + g_log_len, tag, n);
+    g_log_len += n;
+    g_log[g_log_len] = '\0';
+}
+
+void kuchi_fake_reset(void)
+{
+    size_t i;
+
+    for (i = 0; i < g_frame_count; i++) {
+        free(g_frames[i]);
+        g_frames[i] = NULL;
+    }
+    g_frame_count = 0;
+    g_script_len = 0;
+    g_script_pos = 0;
+    g_log_len = 0;
+    g_log[0] = '\0';
+    g_cols = 80;
+    g_rows = 24;
+    g_color = KUCHI_COLOR_TRUE;
+    g_open_rc = KUCHI_OK;
+    g_enter_alt_rc = KUCHI_OK;
+    g_present_fail_nth = 0;
+    g_present_fail_code = 0;
+    g_opens = g_closes = g_enters = g_leaves = g_polls = g_presents = 0;
+    g_last_timeout = 0;
+    g_is_open = 0;
+    g_in_alt = 0;
+}
+
+static Step *push_step(StepKind kind)
+{
+    Step *s;
+
+    if (g_script_len >= FAKE_MAX_SCRIPT) {
+        fatal("script queue full");
+    }
+    s = &g_script[g_script_len++];
+    memset(s, 0, sizeof *s);
+    s->kind = kind;
+    return s;
+}
+
+void kuchi_fake_push_key(KuchiKey key, uint32_t codepoint, unsigned mods)
+{
+    Step *s = push_step(STEP_EVENT);
+
+    s->ev.type = KUCHI_EVENT_KEY;
+    s->ev.key = key;
+    s->ev.codepoint = codepoint;
+    s->ev.mods = mods;
+}
+
+void kuchi_fake_push_char(uint32_t codepoint)
+{
+    kuchi_fake_push_key(KUCHI_KEY_CHAR, codepoint, 0);
+}
+
+void kuchi_fake_push_resize(int cols, int rows)
+{
+    Step *s = push_step(STEP_EVENT);
+
+    s->ev.type = KUCHI_EVENT_RESIZE;
+    s->ev.cols = cols;
+    s->ev.rows = rows;
+}
+
+void kuchi_fake_push_event(const KuchiEvent *ev)
+{
+    Step *s = push_step(STEP_EVENT);
+
+    s->ev = *ev;
+}
+
+void kuchi_fake_push_timeout(void)
+{
+    (void)push_step(STEP_TIMEOUT);
+}
+
+void kuchi_fake_push_poll_error(int code)
+{
+    Step *s = push_step(STEP_ERROR);
+
+    s->code = code;
+}
+
+size_t kuchi_fake_pending(void)
+{
+    return g_script_len - g_script_pos;
+}
+
+void kuchi_fake_set_size(int cols, int rows)
+{
+    g_cols = cols;
+    g_rows = rows;
+}
+
+void kuchi_fake_set_color_level(KuchiColorLevel lvl)
+{
+    g_color = lvl;
+}
+
+void kuchi_fake_fail_open(int code)
+{
+    g_open_rc = code;
+}
+
+void kuchi_fake_fail_enter_alt(int code)
+{
+    g_enter_alt_rc = code;
+}
+
+void kuchi_fake_fail_present(int nth, int code)
+{
+    g_present_fail_nth = nth;
+    g_present_fail_code = code;
+}
+
+int kuchi_fake_open_count(void)       { return g_opens; }
+int kuchi_fake_close_count(void)      { return g_closes; }
+int kuchi_fake_enter_alt_count(void)  { return g_enters; }
+int kuchi_fake_leave_alt_count(void)  { return g_leaves; }
+int kuchi_fake_poll_count(void)       { return g_polls; }
+int kuchi_fake_last_poll_timeout(void){ return g_last_timeout; }
+int kuchi_fake_is_open(void)          { return g_is_open; }
+int kuchi_fake_in_alt(void)           { return g_in_alt; }
+size_t kuchi_fake_frame_count(void)   { return g_frame_count; }
+const char *kuchi_fake_log(void)      { return g_log; }
+
+const char *kuchi_fake_frame(size_t i)
+{
+    return i < g_frame_count ? g_frames[i] : NULL;
+}
+
+size_t kuchi_fake_frame_len(size_t i)
+{
+    return i < g_frame_count ? g_frame_lens[i] : 0;
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* The Kuchi functions Chakai calls (real signatures from <kuchi/kuchi.h>).              */
+/* ------------------------------------------------------------------------------------ */
+
+int kuchi_open(KuchiTerm **out)
+{
+    kuchi_fake_note("open");
+    g_opens++;
+    if (out == NULL) {
+        return KUCHI_ERR_ARG;
+    }
+    if (g_open_rc != KUCHI_OK) {
+        return g_open_rc;
+    }
+    if (g_is_open) {
+        return KUCHI_ERR_STATE; /* one terminal per process, like the real one */
+    }
+    g_is_open = 1;
+    *out = &g_term;
+    return KUCHI_OK;
+}
+
+void kuchi_close(KuchiTerm *t)
+{
+    if (t == NULL) {
+        return;
+    }
+    kuchi_fake_note("close");
+    g_closes++;
+    g_is_open = 0;
+    g_in_alt = 0; /* the real kuchi_close leaves the alt screen if active */
+}
+
+int kuchi_enter_alt(KuchiTerm *t)
+{
+    kuchi_fake_note("alt");
+    g_enters++;
+    if (t == NULL) {
+        return KUCHI_ERR_ARG;
+    }
+    if (g_enter_alt_rc != KUCHI_OK) {
+        return g_enter_alt_rc;
+    }
+    g_in_alt = 1;
+    return KUCHI_OK;
+}
+
+int kuchi_leave_alt(KuchiTerm *t)
+{
+    kuchi_fake_note("unalt");
+    g_leaves++;
+    if (t == NULL) {
+        return KUCHI_ERR_ARG;
+    }
+    g_in_alt = 0;
+    return KUCHI_OK;
+}
+
+KuchiColorLevel kuchi_color_level(const KuchiTerm *t)
+{
+    (void)t;
+    return g_color;
+}
+
+void kuchi_size(const KuchiTerm *t, int *cols, int *rows)
+{
+    (void)t;
+    if (cols != NULL) {
+        *cols = g_cols;
+    }
+    if (rows != NULL) {
+        *rows = g_rows;
+    }
+}
+
+int kuchi_poll(KuchiTerm *t, KuchiEvent *ev, int timeout_ms)
+{
+    Step *s;
+
+    kuchi_fake_note("poll");
+    g_polls++;
+    g_last_timeout = timeout_ms;
+    if (t == NULL || ev == NULL) {
+        return KUCHI_ERR_ARG;
+    }
+    if (g_script_pos >= g_script_len) {
+        return KUCHI_ERR_IO; /* script exhausted: behave like closed input */
+    }
+    s = &g_script[g_script_pos++];
+    switch (s->kind) {
+    case STEP_TIMEOUT:
+        return 0;
+    case STEP_ERROR:
+        return s->code;
+    default:
+        *ev = s->ev;
+        if (ev->type == KUCHI_EVENT_RESIZE) {
+            g_cols = ev->cols;
+            g_rows = ev->rows;
+        }
+        return 1;
+    }
+}
+
+int kuchi_present(KuchiTerm *t, const char *frame, size_t len)
+{
+    char *copy;
+
+    kuchi_fake_note("present");
+    g_presents++;
+    if (t == NULL || frame == NULL) {
+        return KUCHI_ERR_ARG;
+    }
+    if (g_present_fail_nth != 0 && g_presents == g_present_fail_nth) {
+        return g_present_fail_code;
+    }
+    if (g_frame_count >= FAKE_MAX_FRAMES) {
+        fatal("frame capture full");
+    }
+    copy = (char *)malloc(len + 1);
+    if (copy == NULL) {
+        fatal("out of memory");
+    }
+    memcpy(copy, frame, len);
+    copy[len] = '\0';
+    g_frames[g_frame_count] = copy;
+    g_frame_lens[g_frame_count] = len;
+    g_frame_count++;
+    return KUCHI_OK;
+}
