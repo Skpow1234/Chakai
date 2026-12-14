@@ -30,8 +30,28 @@ void kuchi_fake_push_char(uint32_t codepoint);       /* KUCHI_KEY_CHAR, no modif
 void kuchi_fake_push_resize(int cols, int rows);     /* also changes kuchi_size() when delivered */
 void kuchi_fake_push_event(const KuchiEvent *ev);    /* delivered as-is */
 void kuchi_fake_push_timeout(void);                  /* kuchi_poll returns 0 */
+void kuchi_fake_push_early_wake(void);               /* kuchi_poll returns 0 at once, no time passes */
 void kuchi_fake_push_poll_error(int code);           /* kuchi_poll returns code (negative) */
 size_t kuchi_fake_pending(void);                     /* script entries not consumed yet */
+
+/*
+ * ---- virtual time (for tick tests; no sleeping anywhere) ----
+ * The fake owns a virtual clock in milliseconds that starts at 0 for the test
+ * (internally offset so that Chakai never sees 0) and replaces the real
+ * chakai_clock_ms(). Time only moves when a test or the fake moves it:
+ *   - kuchi_poll(timeout) with nothing to deliver within `timeout` advances the clock
+ *     by `timeout` and returns 0; an event that arrives within the timeout advances
+ *     the clock to its arrival time; timeout < 0 waits for the next event however long;
+ *   - a scripted timeout step returns 0 at once and advances the clock by the timeout.
+ * Events pushed after kuchi_fake_at(ms) arrive at that time (default 0 = already there);
+ * the script stays a FIFO, so arrival times should not decrease. Once the script is
+ * exhausted, a finite-timeout poll just lets time pass (returns 0), but at most 2000
+ * times, then it fails with KUCHI_ERR_IO; an infinite wait fails at once.
+ */
+void kuchi_fake_at(int ms);                          /* events pushed from now on arrive at `ms` */
+void kuchi_fake_advance(int ms);                     /* time passes while the program runs */
+int64_t kuchi_fake_now(void);                        /* the virtual time in ms */
+int  kuchi_fake_poll_timeout_at(size_t i);           /* timeout_ms of the i-th kuchi_poll (-2 if none) */
 
 /* ---- configuration ---- */
 void kuchi_fake_set_size(int cols, int rows);        /* default 80x24 */
@@ -52,6 +72,9 @@ int  kuchi_fake_in_alt(void);                        /* entered and not left */
 size_t kuchi_fake_frame_count(void);
 const char *kuchi_fake_frame(size_t i);              /* NUL-terminated copy; NULL if out of range */
 size_t kuchi_fake_frame_len(size_t i);               /* bytes passed to kuchi_present */
+
+/* The clock Chakai reads (internal, see src/chakai_internal.h): the fake's virtual time. */
+int64_t chakai_clock_ms(void);
 
 /*
  * Call log: space-separated tags in call order, e.g.

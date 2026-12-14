@@ -35,12 +35,22 @@ no automated tty test), and a real interactive terminal emulator by hand. Decisi
 **Goal:** a command system (tick, batch) driving a second demo on the same loop.
 
 **Deliverables:**
-- [ ] Tick command
-- [ ] Batch commands
-- [ ] Static menu demo sharing the same loop
-- [ ] View uses Irodori for basic styling
+- [x] Tick command
+- [x] Batch commands
+- [x] Static menu demo sharing the same loop
+- [x] View uses Irodori for basic styling
 
 **Exit:** two demos, one runtime.
+
+**Status (verified on Linux only):** ctest -L unit (162 cases: 83 from M0, 79 new for tick, poll timeout,
+the tick table, batch, the color-level mapping, styled view text and the clock; all against kuchi_fake's
+virtual clock, no sleeping) and ctest -L integration (13 cases: counter and static_menu inside a Linux
+pseudo-terminal, both through the same chakai_run, with styled output; static_menu also checks arrow keys,
+Enter, the tick that clears its status line, q / Esc / Ctrl+C, a NO_COLOR run and terminal restore) pass
+under gcc 14, in Debug, Release and with ASan + UBSan. Not run: MSVC / Windows (the new clock
+uses GetTickCount64 there, untested), and a real interactive terminal emulator by hand. Scope notes: a tick
+fires once (an app repeats it by returning another tick), and there is no sequence command (batch only); see
+[contract.md](contract.md#decisions-made-in-m1).
 
 **Verify:** `ctest -L unit` covers tick and batch dispatch with `kuchi_fake`; on a real tty, both `counter` and `static_menu` run through the same `chakai_run` (`ctest -L integration`) and show styled output.
 

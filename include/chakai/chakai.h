@@ -6,13 +6,16 @@
  * (see docs/contract.md).
  *
  * v0.1.0 (M0): ChakaiProgram + chakai_run, key and resize messages, the quit
- * command, and the view frame buffer. Single-threaded: callbacks run on the
- * thread that calls chakai_run.
+ * command, and the view frame buffer.
+ * v0.2.0 (M1): the tick command (timer messages), batch commands, and Irodori
+ * styling helpers for views. Single-threaded: callbacks run on the thread that
+ * calls chakai_run.
  */
 #ifndef CHAKAI_CHAKAI_H
 #define CHAKAI_CHAKAI_H
 
 #include <kuchi/kuchi.h>
+#include <irodori/irodori.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -23,7 +26,7 @@ extern "C" {
 
 /* Keep in sync with project(Chakai VERSION ...) in CMakeLists.txt (checked at configure time). */
 #define CHAKAI_VERSION_MAJOR 0
-#define CHAKAI_VERSION_MINOR 1
+#define CHAKAI_VERSION_MINOR 2
 #define CHAKAI_VERSION_PATCH 0
 
 /* Largest frame (bytes) a view may produce; longer output fails with CHAKAI_ERR_TOO_LONG. */
@@ -39,7 +42,8 @@ typedef enum {
     CHAKAI_ERR_TERM     = -2, /* the terminal could not be opened or put on the alt screen */
     CHAKAI_ERR_NOMEM    = -3, /* out of memory while building a frame */
     CHAKAI_ERR_IO       = -4, /* poll or present failed (e.g. input closed) */
-    CHAKAI_ERR_TOO_LONG = -5  /* a frame exceeded CHAKAI_MAX_FRAME_LEN */
+    CHAKAI_ERR_TOO_LONG = -5, /* a frame exceeded CHAKAI_MAX_FRAME_LEN */
+    CHAKAI_ERR_FULL     = -6  /* a fixed-size table is full (batch items, pending ticks) */
 } ChakaiError;
 
 /* Static description of a ChakaiError value (never NULL). */
@@ -51,7 +55,8 @@ const char *chakai_strerror(int code);
 
 typedef enum {
     CHAKAI_MSG_KEY = 1,    /* key, codepoint, mods */
-    CHAKAI_MSG_RESIZE = 2  /* cols, rows (the new size) */
+    CHAKAI_MSG_RESIZE = 2, /* cols, rows (the new size) */
+    CHAKAI_MSG_TICK = 3    /* id (of the tick command that fired) */
 } ChakaiMsgType;
 
 /*
@@ -61,6 +66,7 @@ typedef enum {
  *   KEY:    key, mods; for KUCHI_KEY_CHAR also codepoint (Unicode scalar value).
  *           Ctrl+C arrives as KUCHI_KEY_CHAR 'c' + KUCHI_MOD_CTRL (raw mode).
  *   RESIZE: cols, rows.
+ *   TICK:   id, the id given to chakai_cmd_tick (v0.2.0).
  */
 typedef struct ChakaiMsg {
     ChakaiMsgType type;
@@ -69,6 +75,7 @@ typedef struct ChakaiMsg {
     unsigned      mods;
     int           cols;
     int           rows;
+    int           id; /* appended in v0.2.0 */
 } ChakaiMsg;
 
 /* ------------------------------------------------------------------ */
@@ -77,17 +84,77 @@ typedef struct ChakaiMsg {
 
 typedef enum {
     CHAKAI_CMD_NONE = 0,
-    CHAKAI_CMD_QUIT = 1
+    CHAKAI_CMD_QUIT = 1,
+    CHAKAI_CMD_TICK = 2,        /* id, after_ms */
+    CHAKAI_CMD_TICK_CANCEL = 3, /* id */
+    CHAKAI_CMD_BATCH = 4        /* count, items[] */
 } ChakaiCmdType;
 
-/* A command is plain data; a zero-initialized ChakaiCmd is "none". */
-typedef struct ChakaiCmd {
-    ChakaiCmdType type;
-} ChakaiCmd;
+/* Most commands one batch can hold (nested batches are flattened into it). */
+#define CHAKAI_CMD_BATCH_MAX 8
 
+/* Most tick commands that can be pending at once in one chakai_run. */
+#define CHAKAI_MAX_TICKS 32
+
+/* One command inside a batch: QUIT, TICK or TICK_CANCEL (never NONE or BATCH). */
+typedef struct ChakaiCmdItem {
+    ChakaiCmdType type;
+    int           id;
+    int           after_ms;
+} ChakaiCmdItem;
+
+/*
+ * A command is plain data; a zero-initialized ChakaiCmd is "none". Build one
+ * with the chakai_cmd_* constructors rather than by hand. `type` is always
+ * valid to read; the member that goes with it holds the payload:
+ *   CHAKAI_CMD_TICK:        tick.id, tick.after_ms (>= 0)
+ *   CHAKAI_CMD_TICK_CANCEL: tick.id
+ *   CHAKAI_CMD_BATCH:       batch.count (0..CHAKAI_CMD_BATCH_MAX) and the first
+ *                           batch.count entries of batch.items
+ * It is a union (every member starts with `type`) so that M0 code that
+ * initializes it as `ChakaiCmd c = {CHAKAI_CMD_QUIT};` still compiles without
+ * -Wmissing-field-initializers warnings.
+ */
+typedef union ChakaiCmd {
+    ChakaiCmdType type;
+    struct {
+        ChakaiCmdType type;
+        int           id;
+        int           after_ms;
+    } tick;
+    struct {
+        ChakaiCmdType type;
+        int           count;
+        ChakaiCmdItem items[CHAKAI_CMD_BATCH_MAX];
+    } batch;
+} ChakaiCmd;
 /* NULL is ignored. */
 void chakai_cmd_none(ChakaiCmd *c);
 void chakai_cmd_quit(ChakaiCmd *c); /* end the loop; the terminal is restored */
+
+/*
+ * Ask for ONE tick message after `after_ms` milliseconds (0 = as soon as the
+ * loop is idle). A tick fires once; to repeat, return another tick from the
+ * update that handles it. `id` is any int chosen by the app and comes back in
+ * ChakaiMsg.id. Arming an id that is already pending replaces it (new deadline).
+ * Returns 0, or CHAKAI_ERR_ARG (c == NULL or after_ms < 0; *c is then "none").
+ * If the table of CHAKAI_MAX_TICKS pending ticks is full when the runtime arms
+ * a new id, chakai_run stops with CHAKAI_ERR_FULL.
+ */
+int chakai_cmd_tick(ChakaiCmd *c, int id, int after_ms);
+
+/* Drop the pending tick `id` (a no-op if none is pending). Returns 0 or CHAKAI_ERR_ARG (c == NULL). */
+int chakai_cmd_tick_cancel(ChakaiCmd *c, int id);
+
+/*
+ * Combine `n` commands into one, run in order. `none` entries are dropped and
+ * batch entries are flattened, so the result never nests. `out` may be one of
+ * cmds. n == 0 or only none entries gives "none". Returns 0, CHAKAI_ERR_ARG
+ * (out == NULL, cmds == NULL with n > 0, or a malformed batch entry) or
+ * CHAKAI_ERR_FULL (more than CHAKAI_CMD_BATCH_MAX resulting items); on an
+ * error *out is set to "none".
+ */
+int chakai_cmd_batch(ChakaiCmd *out, const ChakaiCmd *cmds, size_t n);
 
 /* ------------------------------------------------------------------ */
 /* View output                                                         */
@@ -108,6 +175,26 @@ int  chakai_view_append(ChakaiView *v, const char *s, size_t len);
 int  chakai_view_puts(ChakaiView *v, const char *s); /* NUL-terminated */
 /* Current terminal size (what Kuchi reports now); either out pointer may be NULL. */
 void chakai_view_size(const ChakaiView *v, int *cols, int *rows);
+
+/*
+ * Styling with Irodori (v0.2.0).
+ *
+ * Chakai owns the mapping from Kuchi's capability level to Irodori's: NONE ->
+ * NONE, 16 -> 16, 256 -> 256, TRUE -> TRUE; any unknown value maps to NONE.
+ * IRODORI_COLOR_NONE emits no escape sequences at all, so a view must not rely
+ * on color alone (e.g. mark the selected row with text too).
+ */
+irodori_color_level chakai_color_level_to_irodori(KuchiColorLevel level);
+/* The mapped level of the terminal the program runs on (NONE if v is NULL). */
+irodori_color_level chakai_view_color_level(const ChakaiView *v);
+/*
+ * Append `text` rendered with `style` at the terminal's color level
+ * (irodori_render: "ESC[...m" text "ESC[0m"; plain when the level or style
+ * has nothing to emit). The text is copied verbatim, including any escape
+ * sequences in it. Same return values and sticky errors as chakai_view_append;
+ * NULL text is CHAKAI_ERR_ARG.
+ */
+int chakai_view_append_styled(ChakaiView *v, const char *text, IrodoriStyle style);
 
 /* ------------------------------------------------------------------ */
 /* Program and run                                                     */
@@ -135,8 +222,16 @@ typedef struct ChakaiProgram {
  * returning, on every path.
  *
  * Sequence: open, enter alt, init, view + present (first frame), then loop:
- * poll -> update -> view -> present. A poll timeout redraws nothing. After a
- * quit command no further frame is drawn.
+ * poll -> update -> view -> present. A poll that times out with no tick due
+ * redraws nothing. After a quit command no further frame is drawn.
+ *
+ * Ticks (v0.2.0): the poll timeout is the time left until the earliest pending
+ * tick (-1, block forever, when none is pending), so the loop sleeps instead of
+ * spinning. A due tick is delivered as CHAKAI_MSG_TICK, earliest deadline first
+ * (ties in arming order), before the next poll; but never two ticks in a row:
+ * after a tick the next poll uses timeout 0 and an input event that is already
+ * waiting goes first, so a 0 ms tick loop cannot starve key events.
+ * Pending ticks are dropped when the run ends.
  *
  * Once the terminal is ready, init (if any) runs and free_model (if any) is
  * called exactly once on every later path, after the terminal is restored.

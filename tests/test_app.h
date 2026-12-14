@@ -17,7 +17,7 @@
 
 #define APP_MAX_MSGS 256
 
-typedef struct {
+typedef struct TestApp_ {
     int       init_calls, update_calls, view_calls, free_calls;
     uint32_t  quit_cp;      /* plain char that issues the quit command (0 = none) */
     int       quit_after;   /* issue quit on the Nth update, 1-based (0 = never) */
@@ -30,6 +30,12 @@ typedef struct {
     int       view_append_rc; /* result of the last chakai_view_* call in view() */
     int       count;        /* mutated by update only: number of messages seen */
     int       count_seen_by_view;
+    /* M1: optional hook run inside update (after the bookkeeping, before the quit rules),
+       so a test can return tick / batch commands; msg_time[i] is the virtual time (ms
+       since the start of the test) at which msgs[i] was delivered. */
+    void    (*on_msg)(struct TestApp_ *app, const ChakaiMsg *msg, ChakaiCmd *out);
+    int64_t   msg_time[APP_MAX_MSGS];
+    int       nticks; /* TICK messages seen */
 } TestApp;
 
 static inline void app_init_cb(void *model)
@@ -46,7 +52,14 @@ static inline void app_update_cb(void *model, const ChakaiMsg *msg, ChakaiCmd *o
     a->count++;
     kuchi_fake_note("update");
     if (a->nmsgs < APP_MAX_MSGS) {
+        a->msg_time[a->nmsgs] = kuchi_fake_now();
         a->msgs[a->nmsgs++] = *msg;
+    }
+    if (msg->type == CHAKAI_MSG_TICK) {
+        a->nticks++;
+    }
+    if (a->on_msg != NULL) {
+        a->on_msg(a, msg, out);
     }
     if (a->explicit_none) {
         chakai_cmd_none(out);

@@ -8,13 +8,17 @@
 #define FAKE_MAX_SCRIPT 512
 #define FAKE_MAX_FRAMES 512
 #define FAKE_LOG_CAP    32768
+#define FAKE_MAX_TIMEOUTS 4096
+#define FAKE_START_MS   1000     /* the virtual clock does not start at 0 */
+#define FAKE_MAX_EMPTY_POLLS 2000 /* finite-timeout polls allowed after the script is exhausted */
 
-typedef enum { STEP_EVENT, STEP_TIMEOUT, STEP_ERROR } StepKind;
+typedef enum { STEP_EVENT, STEP_TIMEOUT, STEP_EARLY, STEP_ERROR } StepKind;
 
 typedef struct {
     StepKind   kind;
     KuchiEvent ev;
     int        code;
+    int64_t    due; /* virtual time (ms) at which an event step becomes available */
 } Step;
 
 struct KuchiTerm {
@@ -40,6 +44,10 @@ static int g_open_rc, g_enter_alt_rc;
 static int g_present_fail_nth, g_present_fail_code;
 static int g_opens, g_closes, g_enters, g_leaves, g_polls, g_presents;
 static int g_last_timeout;
+static int g_timeouts[FAKE_MAX_TIMEOUTS];
+static int64_t g_now;          /* virtual clock, ms */
+static int64_t g_script_clock; /* arrival time given to the next pushed event */
+static int g_empty_polls;
 static int g_is_open, g_in_alt;
 
 static void fatal(const char *msg)
@@ -85,6 +93,9 @@ void kuchi_fake_reset(void)
     g_present_fail_code = 0;
     g_opens = g_closes = g_enters = g_leaves = g_polls = g_presents = 0;
     g_last_timeout = 0;
+    g_now = FAKE_START_MS;
+    g_script_clock = FAKE_START_MS;
+    g_empty_polls = 0;
     g_is_open = 0;
     g_in_alt = 0;
 }
@@ -99,6 +110,7 @@ static Step *push_step(StepKind kind)
     s = &g_script[g_script_len++];
     memset(s, 0, sizeof *s);
     s->kind = kind;
+    s->due = g_script_clock;
     return s;
 }
 
@@ -138,11 +150,36 @@ void kuchi_fake_push_timeout(void)
     (void)push_step(STEP_TIMEOUT);
 }
 
+void kuchi_fake_push_early_wake(void)
+{
+    (void)push_step(STEP_EARLY);
+}
+
 void kuchi_fake_push_poll_error(int code)
 {
     Step *s = push_step(STEP_ERROR);
 
     s->code = code;
+}
+
+void kuchi_fake_at(int ms)
+{
+    g_script_clock = FAKE_START_MS + ms;
+}
+
+void kuchi_fake_advance(int ms)
+{
+    g_now += ms;
+}
+
+int64_t kuchi_fake_now(void)
+{
+    return g_now - FAKE_START_MS;
+}
+
+int kuchi_fake_poll_timeout_at(size_t i)
+{
+    return i < (size_t)g_polls && i < FAKE_MAX_TIMEOUTS ? g_timeouts[i] : -2;
 }
 
 size_t kuchi_fake_pending(void)
@@ -278,28 +315,60 @@ int kuchi_poll(KuchiTerm *t, KuchiEvent *ev, int timeout_ms)
     Step *s;
 
     kuchi_fake_note("poll");
+    if ((size_t)g_polls < FAKE_MAX_TIMEOUTS) {
+        g_timeouts[g_polls] = timeout_ms;
+    }
     g_polls++;
     g_last_timeout = timeout_ms;
     if (t == NULL || ev == NULL) {
         return KUCHI_ERR_ARG;
     }
     if (g_script_pos >= g_script_len) {
-        return KUCHI_ERR_IO; /* script exhausted: behave like closed input */
-    }
-    s = &g_script[g_script_pos++];
-    switch (s->kind) {
-    case STEP_TIMEOUT:
-        return 0;
-    case STEP_ERROR:
-        return s->code;
-    default:
-        *ev = s->ev;
-        if (ev->type == KUCHI_EVENT_RESIZE) {
-            g_cols = ev->cols;
-            g_rows = ev->rows;
+        /* Script exhausted. Blocking forever = closed input. A finite wait just
+           lets virtual time pass (a program waiting for a tick keeps working), but
+           only for a while, so a program that never quits cannot loop forever. */
+        if (timeout_ms < 0 || ++g_empty_polls > FAKE_MAX_EMPTY_POLLS) {
+            return KUCHI_ERR_IO;
         }
-        return 1;
+        g_now += timeout_ms;
+        return 0;
     }
+    s = &g_script[g_script_pos];
+    if (s->kind == STEP_TIMEOUT) {
+        g_script_pos++;
+        if (timeout_ms > 0) {
+            g_now += timeout_ms;
+        }
+        return 0;
+    }
+    if (s->kind == STEP_EARLY) {
+        g_script_pos++;
+        return 0; /* woke up early: nothing arrived and no time passed */
+    }
+    if (s->kind == STEP_ERROR) {
+        g_script_pos++;
+        return s->code;
+    }
+    /* An event that arrives at virtual time s->due. */
+    if (s->due > g_now) {
+        if (timeout_ms >= 0 && g_now + timeout_ms < s->due) {
+            g_now += timeout_ms; /* waited the whole timeout, the event is not here yet */
+            return 0;
+        }
+        g_now = s->due;
+    }
+    g_script_pos++;
+    *ev = s->ev;
+    if (ev->type == KUCHI_EVENT_RESIZE) {
+        g_cols = ev->cols;
+        g_rows = ev->rows;
+    }
+    return 1;
+}
+
+int64_t chakai_clock_ms(void)
+{
+    return g_now;
 }
 
 int kuchi_present(KuchiTerm *t, const char *frame, size_t len)

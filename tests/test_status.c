@@ -37,7 +37,7 @@ TEST(unknown_codes_get_a_generic_description)
 {
     CT_CHECK_STR(chakai_strerror(-1000), "unknown error");
     CT_CHECK_STR(chakai_strerror(1), "unknown error");
-    CT_CHECK_STR(chakai_strerror(CHAKAI_ERR_TOO_LONG - 1), "unknown error");
+    CT_CHECK_STR(chakai_strerror(CHAKAI_ERR_FULL - 1), "unknown error"); /* one below the last code */
 }
 
 TEST(extreme_integers_never_return_null)

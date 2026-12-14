@@ -5,8 +5,8 @@ How to build, test and run Chakai locally. See [architecture.md](architecture.md
 Useful CMake options: `CHAKAI_WARNINGS_AS_ERRORS` (default OFF), `CHAKAI_BUILD_TESTS` and
 `CHAKAI_BUILD_EXAMPLES` (default ON only when Chakai is the top-level project, so consumers
 that fetch Chakai build just the library). Build outputs: the static library `chakai`
-(alias `Chakai::chakai`) and, with examples on, the `counter` demo
-(`build-linux/counter`; run it in a real terminal).
+(alias `Chakai::chakai`) and, with examples on, the `counter` and `static_menu` demos
+(`build-linux/counter`, `build-linux/static_menu`; run them in a real terminal).
 
 ## Quick start (this repo only)
 
@@ -142,8 +142,8 @@ Upstream headers (and, for Irodori, the real code) are fetched at the pinned tag
 
 | Tier | CTest label | Needs | Tests |
 |------|-------------|-------|-------|
-| Unit | `unit` | no terminal, no network peers | update/view loop, quit/timeout/resize handling, command constructors, view buffer, all driven through `kuchi_fake` (M1 adds tick and batch) |
-| Integration | `integration` | real Kuchi and a real tty | the demos (`counter` now, `static_menu` from M1) run through the real runtime; `test_counter_pty` creates its own pseudo-terminal, so it needs no tty on the host (Linux only) |
+| Unit | `unit` | no terminal, no network peers | update/view loop, quit/timeout/resize handling, command constructors, view buffer, tick (timing on a virtual clock, poll timeouts, the pending-tick table), batch, the color-level mapping and styled view text, all driven through `kuchi_fake` (plus `test_clock` for the real clock) |
+| Integration | `integration` | real Kuchi and a real tty | the demos (`counter` and `static_menu`) run through the real runtime; `test_counter_pty` and `test_demos_pty` create their own pseudo-terminal, so they need no tty on the host (Linux only) |
 
 Run them with `ctest -L unit` and `ctest -L integration`. Each `TEST(...)` case of a
 `tests/test_*.c` file is its own CTest test named `<file>.<case>` (CMake scans the sources for
@@ -151,7 +151,8 @@ them); run one with `ctest -R test_quit.quit_ends_the_loop_with_ok` or run a fil
 directly with the case name as its argument.
 
 Unit tests are built from the runtime objects plus `tests/fakes/kuchi_fake.c`; they never link
-libkuchi. To check flakiness of the integration tests: `ctest -L integration --repeat until-fail:20`.
+libkuchi. To check flakiness of the integration tests: `ctest -L integration --repeat until-fail:20`
+(one `static_menu` scenario waits for the demo's own 1.5 s status tick, so a full pass takes about 2 s).
 
 ### Fakes
 
@@ -160,10 +161,11 @@ comes from the fetched Kuchi tag, so there is no drift.
 
 | Fake | Replaces upstream behavior | Minimal subset it must provide | Path |
 |------|----------------------------|--------------------------------|------|
-| `kuchi_fake` | In-memory Kuchi: a scripted queue of key / resize events (plus timeouts and poll errors) goes in; presented frames are captured; open / close / alt-screen calls are recorded in a call log; open, enter-alt and present failures can be injected | The Kuchi functions Chakai's runtime calls: `kuchi_open` / `kuchi_close` (open / restore), `kuchi_poll` (poll event), `kuchi_present`, `kuchi_size`, `kuchi_color_level` (caps); plus `kuchi_enter_alt` / `kuchi_leave_alt` (the runtime calls them) | `tests/fakes/kuchi_fake.c` (+ `kuchi_fake.h` for the test-side script/inspect API) |
+| `kuchi_fake` | In-memory Kuchi: a scripted queue of key / resize events (plus timeouts, early wake-ups and poll errors) goes in; events can be given an arrival time on a virtual clock that `kuchi_poll` advances and that stands in for Chakai's real clock, and every poll's timeout is logged, so tick timing is tested without sleeping; presented frames are captured; open / close / alt-screen calls are recorded in a call log; open, enter-alt and present failures can be injected | The Kuchi functions Chakai's runtime calls: `kuchi_open` / `kuchi_close` (open / restore), `kuchi_poll` (poll event), `kuchi_present`, `kuchi_size`, `kuchi_color_level` (caps); plus `kuchi_enter_alt` / `kuchi_leave_alt` (the runtime calls them) | `tests/fakes/kuchi_fake.c` (+ `kuchi_fake.h` for the test-side script/inspect API) |
 
-When the script runs out, `kuchi_poll` returns `KUCHI_ERR_IO` (closed input), so a program that
-forgets to quit fails instead of hanging. Call `kuchi_fake_reset()` at the start of every case.
+When the script runs out, a blocking `kuchi_poll` returns `KUCHI_ERR_IO` (closed input), so a program that
+forgets to quit fails instead of hanging; a poll with a finite timeout (a pending tick) lets virtual time pass
+and returns 0, at most 2000 times, then fails the same way. Call `kuchi_fake_reset()` at the start of every case.
 
 Irodori is pure (no I/O), so it is **not** faked; unit tests use the real
 Irodori fetched at the pinned tag.

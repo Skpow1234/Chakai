@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(Chakai VERSION 0.1.0 LANGUAGES C)
+project(Chakai VERSION 0.2.0 LANGUAGES C)
 
 include(GNUInstallDirs)
 
@@ -71,23 +71,26 @@ add_library(chakai_objs OBJECT
   src/chakai_runtime.c
   src/chakai_msg.c
   src/chakai_cmd.c
+  src/chakai_tick.c
   src/chakai_view.c)
 target_include_directories(chakai_objs
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    $<TARGET_PROPERTY:Kuchi::kuchi,INTERFACE_INCLUDE_DIRECTORIES>)
+    $<TARGET_PROPERTY:Kuchi::kuchi,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:Irodori::irodori,INTERFACE_INCLUDE_DIRECTORIES>)
 chakai_configure_target(chakai_objs)
 
 # --- library ----------------------------------------------------------------------------
-add_library(chakai STATIC $<TARGET_OBJECTS:chakai_objs>)
+# chakai_clock.c (the real monotonic clock) is only here: the unit tests link a fake clock instead.
+add_library(chakai STATIC $<TARGET_OBJECTS:chakai_objs> src/chakai_clock.c)
 add_library(Chakai::chakai ALIAS chakai)
 target_include_directories(chakai
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-# Irodori is a hard dependency linked from M0; the first Chakai code that uses it is M1.
+# Irodori is a hard dependency (linked since M0, used by the view styling helpers since M1).
 target_link_libraries(chakai PUBLIC Kuchi::kuchi Irodori::irodori)
 chakai_configure_target(chakai)
 
@@ -103,9 +106,11 @@ install(EXPORT ChakaiTargets
 
 # --- examples ---------------------------------------------------------------------------
 if(CHAKAI_BUILD_EXAMPLES)
-  add_executable(counter examples/counter.c)
-  target_link_libraries(counter PRIVATE chakai)
-  chakai_configure_target(counter)
+  foreach(_demo counter static_menu)
+    add_executable(${_demo} examples/${_demo}.c)
+    target_link_libraries(${_demo} PRIVATE chakai)
+    chakai_configure_target(${_demo})
+  endforeach()
 endif()
 
 # --- tests ------------------------------------------------------------------------------

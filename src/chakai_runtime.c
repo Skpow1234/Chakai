@@ -1,7 +1,6 @@
 #include "chakai_internal.h"
 
-/* No ticks in M0: wait for input as long as it takes. */
-#define CHAKAI_POLL_FOREVER (-1)
+#include <string.h>
 
 const char *chakai_strerror(int code)
 {
@@ -12,6 +11,7 @@ const char *chakai_strerror(int code)
     case CHAKAI_ERR_NOMEM:    return "out of memory";
     case CHAKAI_ERR_IO:       return "terminal input or output failed";
     case CHAKAI_ERR_TOO_LONG: return "frame too long";
+    case CHAKAI_ERR_FULL:     return "too many pending commands or ticks";
     default:                  return "unknown error";
     }
 }
@@ -35,9 +35,12 @@ int chakai_run(const ChakaiProgram *prog, KuchiTerm *term)
     KuchiTerm *t = term;
     const int owns_term = (term == NULL);
     ChakaiView view;
+    ChakaiTicks ticks;
     ChakaiMsg msg;
     ChakaiCmd cmd;
     KuchiEvent ev;
+    int last_was_tick = 0; /* the previous message was a tick: let input go first */
+    int quit;
     int rc;
 
     if (prog == NULL || prog->update == NULL || prog->view == NULL) {
@@ -58,27 +61,50 @@ int chakai_run(const ChakaiProgram *prog, KuchiTerm *term)
     }
 
     chakai_view_init(&view, t);
+    chakai_ticks_init(&ticks);
     if (prog->init != NULL) {
         prog->init(prog->model);
     }
 
     rc = draw(prog, &view, t); /* first frame before waiting for input */
     while (rc == CHAKAI_OK) {
-        int pr = kuchi_poll(t, &ev, CHAKAI_POLL_FOREVER);
+        int tick_id = 0;
+        int is_tick = 0;
 
-        if (pr < 0) {
-            rc = CHAKAI_ERR_IO;
-            break;
+        if (!last_was_tick && chakai_ticks_pop_due(&ticks, chakai_clock_ms(), &tick_id)) {
+            is_tick = 1; /* already due: no need to wait */
+        } else {
+            /* sleep until input or the earliest pending tick (-1 = block forever) */
+            int timeout = chakai_ticks_timeout(&ticks, chakai_clock_ms());
+            int pr = kuchi_poll(t, &ev, timeout);
+
+            if (pr < 0) {
+                rc = CHAKAI_ERR_IO;
+                break;
+            }
+            if (pr == 0) {
+                /* timeout: nothing to do unless a tick came due while waiting */
+                if (!chakai_ticks_pop_due(&ticks, chakai_clock_ms(), &tick_id)) {
+                    last_was_tick = 0;
+                    continue;
+                }
+                is_tick = 1;
+            }
         }
-        if (pr == 0) {
-            continue; /* timeout: nothing happened, nothing to redraw */
-        }
-        if (chakai_msg_from_event(&msg, &ev) != 1) {
+        last_was_tick = is_tick;
+
+        if (is_tick) {
+            memset(&msg, 0, sizeof msg);
+            msg.type = CHAKAI_MSG_TICK;
+            msg.id = tick_id;
+        } else if (chakai_msg_from_event(&msg, &ev) != 1) {
             continue; /* an event type Chakai does not forward */
         }
         chakai_cmd_none(&cmd);
         prog->update(prog->model, &msg, &cmd);
-        if (cmd.type == CHAKAI_CMD_QUIT) {
+        quit = 0;
+        rc = chakai_cmd_execute(&cmd, &ticks, chakai_clock_ms(), &quit);
+        if (rc != CHAKAI_OK || quit) {
             break;
         }
         rc = draw(prog, &view, t);
