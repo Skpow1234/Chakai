@@ -5,6 +5,43 @@ policy in [docs/contract.md](docs/contract.md#versioning).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+- M2 hardening:
+  - Update-only mutation: documented in `docs/contract.md` and a new review checklist with sample
+    greps, `docs/review-checklist.md`; compile-time tests (`lint.*`) show a conforming program
+    compiles and that a view writing its `const` model, a view with a mutable model pointer and an
+    `update` writing the message are rejected by the compiler.
+  - View allocation policy: the frame buffer is the arena. The runtime reserves the new
+    `CHAKAI_VIEW_PREALLOC` (16 KiB) outside `view`, grows only past the high-water mark and never shrinks,
+    so steady-state `view` calls make no heap call; `chakai_view.c` is the only file in `src/` that touches
+    the heap. Enforced by `test_view_alloc` (an allocation-counting interposer built with GNU ld `--wrap`,
+    Linux) and the `audit.*` source audit.
+  - Tick / command semantics (requested by the Todomari contract): every message now carries
+    `ChakaiMsg.time_ms` (delivery time on Chakai's monotonic clock, appended field) and
+    `int64_t chakai_now_ms(void)` reads that clock; `chakai_run_with_init_cmd(prog, init_cmd, term)` and
+    `ChakaiInitCmdFn` let a program return a command (for example a tick) from its start-up, run after
+    `init` and before the first frame. `chakai_run` is unchanged and equals the new function with a NULL
+    callback; a separate function was chosen over a new `ChakaiProgram` member so positional initializers
+    keep compiling without warnings.
+  - Soak: `tests/soak_app.c` and the pty harness `tests/soak_pty.c` run a real Chakai program on the real
+    Kuchi, sample `VmRSS` / `VmHWM` / `VmData` and check that memory is flat. A 20 s run is part of the
+    `integration` label (plus a control run that must detect a deliberate leak); the full run is label
+    `soak`, off by default, enabled with `-DCHAKAI_SOAK_SECONDS=1800`. One 30-minute run passed (RSS 2040 kB
+    from t = 70 s to the end, 0 kB growth); details in `docs/milestones.md`.
+  - Tests: 55 new `unit` cases (217 in total: timestamps 8, start-up command 10, update pure paths 7,
+    counter and static_menu `update` called directly 7 + 7, allocation interposer 11, source audit 1,
+    compile-time lint 4) and 2 new `integration` cases (15 in total). The M0 / M1 tests are unchanged.
+  - Docs: `contract.md` records the M2 decisions and open items; `milestones.md` ticks M2 with the verified
+    note (gcc 15, Linux only); `development.md` explains the soak and the sanitizer notes.
+  - Requires: unchanged. Kuchi v0.1.0 and Irodori v0.1.0 are enough for M2 and M3 (the soak runs on the real
+    Kuchi v0.1.0); the earlier "Kuchi >= v0.3.0" rows were wrong. Kuchi's own hardening (terminal restore
+    after abnormal exit, input caps) is Kuchi M2, to be released as Kuchi v0.4.0 (Kuchi v0.2.0 is the
+    controlling-tty release, its M1 is v0.3.0): a note, not a requirement.
+  - Version macros and CMake VERSION are 0.3.0.
+  - Not covered: MSVC / Windows was not built or run, there was no soak of the real demos, and no real
+    terminal emulator was tried by hand.
+
 ## [0.2.0] - 2026-12-14
 
 - M1 commands + second demo:

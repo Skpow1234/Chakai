@@ -10,6 +10,10 @@
  * v0.2.0 (M1): the tick command (timer messages), batch commands, and Irodori
  * styling helpers for views. Single-threaded: callbacks run on the thread that
  * calls chakai_run.
+ * v0.3.0 (M2): hardening. Messages carry a timestamp (ChakaiMsg.time_ms,
+ * chakai_now_ms) and a program can return a command from its start-up
+ * (chakai_run_with_init_cmd); the update-only mutation rule and the view
+ * allocation policy are documented in docs/contract.md.
  */
 #ifndef CHAKAI_CHAKAI_H
 #define CHAKAI_CHAKAI_H
@@ -26,11 +30,19 @@ extern "C" {
 
 /* Keep in sync with project(Chakai VERSION ...) in CMakeLists.txt (checked at configure time). */
 #define CHAKAI_VERSION_MAJOR 0
-#define CHAKAI_VERSION_MINOR 2
+#define CHAKAI_VERSION_MINOR 3
 #define CHAKAI_VERSION_PATCH 0
 
 /* Largest frame (bytes) a view may produce; longer output fails with CHAKAI_ERR_TOO_LONG. */
 #define CHAKAI_MAX_FRAME_LEN ((size_t)1048576)
+
+/*
+ * Frame memory the runtime reserves before the first view() call (bytes). A frame
+ * up to this size never allocates inside view(); a bigger one grows the buffer
+ * once (doubling, up to CHAKAI_MAX_FRAME_LEN) and later frames reuse that memory.
+ * See "View allocation policy" in docs/contract.md.
+ */
+#define CHAKAI_VIEW_PREALLOC ((size_t)16384)
 
 /*
  * Result codes: 0 on success, negative on failure. These are Chakai's own codes
@@ -67,6 +79,11 @@ typedef enum {
  *           Ctrl+C arrives as KUCHI_KEY_CHAR 'c' + KUCHI_MOD_CTRL (raw mode).
  *   RESIZE: cols, rows.
  *   TICK:   id, the id given to chakai_cmd_tick (v0.2.0).
+ * Every message (any type) also carries time_ms (v0.3.0): the reading of
+ * Chakai's monotonic millisecond clock (the one behind chakai_now_ms) taken when
+ * the message was handed to update(). The origin is arbitrary, so only
+ * differences mean something; use it to measure elapsed time between messages
+ * (animations) instead of keeping a second clock.
  */
 typedef struct ChakaiMsg {
     ChakaiMsgType type;
@@ -75,8 +92,17 @@ typedef struct ChakaiMsg {
     unsigned      mods;
     int           cols;
     int           rows;
-    int           id; /* appended in v0.2.0 */
+    int           id;      /* appended in v0.2.0 */
+    int64_t       time_ms; /* appended in v0.3.0 */
 } ChakaiMsg;
+
+/*
+ * The monotonic millisecond clock that stamps ChakaiMsg.time_ms and schedules
+ * ticks (arbitrary origin, never goes backwards, int64_t so it cannot wrap in
+ * practice). Callable from init, init-command, update and view, and from any
+ * code of the app.
+ */
+int64_t chakai_now_ms(void);
 
 /* ------------------------------------------------------------------ */
 /* Commands (data returned by update)                                  */
@@ -201,9 +227,13 @@ int chakai_view_append_styled(ChakaiView *v, const char *text, IrodoriStyle styl
 /* ------------------------------------------------------------------ */
 
 /*
- * The app owns the model; `update` is its only mutator. `update` and `view` are
- * required; `init` and `free_model` may be NULL, and `model` may be NULL for a
- * stateless program.
+ * The app owns the model; `update` is its only mutator (init and free_model run
+ * around the loop). `view` receives a const model and may only read it and
+ * append to the ChakaiView; it must not allocate (the runtime reserves the frame
+ * memory, see CHAKAI_VIEW_PREALLOC). Rules and review checklist:
+ * docs/contract.md "Update-only mutation" and docs/review-checklist.md.
+ * `update` and `view` are required; `init` and `free_model` may be NULL, and
+ * `model` may be NULL for a stateless program.
  */
 typedef struct ChakaiProgram {
     void *model;
@@ -241,6 +271,26 @@ typedef struct ChakaiProgram {
  * Returns CHAKAI_OK after a quit command, otherwise a negative ChakaiError.
  */
 int chakai_run(const ChakaiProgram *prog, KuchiTerm *term);
+
+/*
+ * Start-up command (v0.3.0): called once, right after prog->init (if any) and
+ * before the first frame, with the model and `out_cmd` already set to "none".
+ * The command it writes is executed like one returned by update(): ticks are
+ * armed relative to now (chakai_now_ms), a batch runs in order, and a quit
+ * command ends the run before any frame is drawn (OK, free_model still runs).
+ * CHAKAI_ERR_FULL if it needs more pending ticks than CHAKAI_MAX_TICKS.
+ * This is how a program starts a timer or animation without waiting for a key.
+ */
+typedef void (*ChakaiInitCmdFn)(void *model, ChakaiCmd *out_cmd);
+
+/*
+ * chakai_run with a start-up command. `init_cmd` may be NULL, which makes this
+ * exactly chakai_run(prog, term). It is a separate function (not a new field of
+ * ChakaiProgram) so that existing positional initializers such as
+ * `ChakaiProgram p = {&m, NULL, update, view, NULL};` keep compiling without
+ * -Wmissing-field-initializers warnings.
+ */
+int chakai_run_with_init_cmd(const ChakaiProgram *prog, ChakaiInitCmdFn init_cmd, KuchiTerm *term);
 
 #ifdef __cplusplus
 }

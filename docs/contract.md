@@ -3,13 +3,14 @@
 What Chakai exposes to anything that builds on it. Derived from the layout and
 API sketch in [architecture.md](architecture.md); the additions and deviations made
 for v0.1.0 are listed under [Decisions (made in M0)](#decisions-made-in-m0), those for v0.2.0 under
-[Decisions (made in M1)](#decisions-made-in-m1).
+[Decisions (made in M1)](#decisions-made-in-m1) and those for v0.3.0 under
+[Decisions (made in M2)](#decisions-made-in-m2).
 
 ## Public headers
 
 | Header | Purpose | Stability |
 |--------|---------|-----------|
-| `include/chakai/chakai.h` | The whole public surface: `ChakaiProgram`, `ChakaiMsg`, `ChakaiCmd`, `ChakaiView`, `chakai_run`, `chakai_cmd_*` constructors, `chakai_view_*` functions (including the Irodori styling helpers), `chakai_color_level_to_irodori`, `ChakaiError` / `chakai_strerror`, version macros. It includes `<kuchi/kuchi.h>` (for `KuchiTerm`, `KuchiKey`, `KUCHI_MOD_*`) and, since v0.2.0, `<irodori/irodori.h>` (for `IrodoriStyle`, `irodori_color_level`). | experimental until v1.0.0 |
+| `include/chakai/chakai.h` | The whole public surface: `ChakaiProgram`, `ChakaiMsg`, `ChakaiCmd`, `ChakaiView`, `chakai_run`, `chakai_run_with_init_cmd` and `chakai_now_ms` (since v0.3.0), `chakai_cmd_*` constructors, `chakai_view_*` functions (including the Irodori styling helpers), `chakai_color_level_to_irodori`, `ChakaiError` / `chakai_strerror`, version macros. It includes `<kuchi/kuchi.h>` (for `KuchiTerm`, `KuchiKey`, `KUCHI_MOD_*`) and, since v0.2.0, `<irodori/irodori.h>` (for `IrodoriStyle`, `irodori_color_level`). | experimental until v1.0.0 |
 
 Everything under `src/` (including `chakai_internal.h`) is internal and not installed.
 The public surface is meant to stay small enough to explain on one diagram.
@@ -41,9 +42,10 @@ The public surface is meant to stay small enough to explain on one diagram.
 |-----------|--------|-------|
 | `ChakaiProgram` (model pointer + `init` / `update` / `view` / `free_model`) | experimental | Core of the design; shape is the most likely to survive to v1.0.0 |
 | `chakai_run(const ChakaiProgram *, KuchiTerm *)` | experimental | Core entry point; `term` is a real `KuchiTerm *` (NULL = Chakai opens and closes the terminal) |
-| `ChakaiMsg` (key, resize, tick) | experimental | Flat public struct; the tick message and the `id` field arrived in M1; custom app message tags arrive in M3 |
+| `ChakaiMsg` (key, resize, tick) | experimental | Flat public struct; the tick message and the `id` field arrived in M1, the `time_ms` timestamp (every message) in M2; custom app message tags arrive in M3 |
 | `ChakaiCmd` and `chakai_cmd_none` / `_quit` / `_tick` / `_tick_cancel` / `_batch` | experimental | Commands are data; tick, tick cancel and batch arrived in M1; the layout (a union) may still change |
-| `ChakaiView`, `chakai_view_append` / `_puts` / `_size` | experimental | The frame buffer `view` writes into; allocation policy is an M2 item |
+| `ChakaiView`, `chakai_view_append` / `_puts` / `_size` | experimental | The frame buffer `view` writes into; its [allocation policy](#view-allocation-policy-m2) was settled in M2 |
+| `chakai_now_ms`, `chakai_run_with_init_cmd` + `ChakaiInitCmdFn` | experimental | Added in M2: the clock behind `ChakaiMsg.time_ms`, and `chakai_run` with a start-up command; both are small additions, neither changes an existing signature |
 | `chakai_view_append_styled`, `chakai_view_color_level`, `chakai_color_level_to_irodori` | experimental | Irodori styling for views and the Kuchi -> Irodori level mapping (M1) |
 | `ChakaiError`, `chakai_strerror` | experimental | Provisional names and values; `CHAKAI_ERR_FULL` was added in M1 |
 | Extension hooks (custom msg tags, external tick / focus-routing hooks) | experimental | Planned for M3; shape not decided |
@@ -60,7 +62,8 @@ the obvious core and are the last things expected to change.
 - **Ownership / lifetime:** the app owns the model; Chakai only passes the
   pointer to the callbacks and calls `free_model` once on exit (see
   [Decisions](#decisions-made-in-m0) for exactly when). `update` is the
-  only mutator of the model. `ChakaiMsg` pointers are valid only for the
+  only mutator of the model ([Update-only mutation](#update-only-mutation-m2); review checklist:
+  [review-checklist.md](review-checklist.md)). `ChakaiMsg` pointers are valid only for the
   duration of the `update` call; the `ChakaiView` pointer only for the `view` call.
 - **Error handling:** functions return `int` status (0 = ok, negative =
   `ChakaiError`). Chakai's codes are its own and are not `KuchiError` values.
@@ -212,6 +215,136 @@ error code `CHAKAI_ERR_FULL` (-6) is new, so `chakai_strerror(-6)` is no longer 
 
 ---
 
+## Decisions (made in M2)
+
+Made while implementing M2 (v0.3.0, "Hardening"); all of them stay `experimental`. Everything is
+additive: no existing signature, constant or behavior changed, and the M0 / M1 tests pass
+unmodified (one existing observable change: an extra heap reservation, see the allocation policy).
+
+### Update-only mutation (M2)
+
+- **The rule.** The model (the struct `ChakaiProgram.model` points at) is written only by `update`,
+  plus `init` and `free_model`, which the runtime calls around the loop. `view` reads it and writes
+  only the `ChakaiView` it is given. Anything the app wants done in the world (a timer, a quit) is
+  returned from `update` as a command, which is plain data that the runtime executes after `update`
+  returns. Messages are read-only and valid only during `update`.
+- **What enforces it.** The types, as far as C can: `view` takes `const void *model`, `update`
+  takes `const ChakaiMsg *`, so a conforming view that uses `const Model *` cannot write the model
+  and `update` cannot write the message. These are checked by compile-time tests
+  (`tests/lint/model_rules.c`: a conforming sample compiles, three violations must be rejected).
+  The runtime itself never mutates the model: it only passes the pointer.
+- **What does not.** A cast that drops `const`, a global, or a `static` variable still compiles.
+  That part is a review rule: [review-checklist.md](review-checklist.md) is the sample checklist,
+  with greps that find the common violations. There is no runtime guard (hashing the model
+  around `view` would need to know its size and layout; the unit tests do it for their own models).
+- **Pure paths.** `update` is a function of `(model, message)` to `(model, command)`, and the
+  runtime resets the command to "none" before every call, so a unit test can call `update`
+  directly with hand-built messages (see `tests/test_counter_update.c`, which compiles the
+  `counter` demo into the test, and `tests/test_menu_update.c` for `static_menu`).
+
+### View allocation policy (M2)
+
+- **Policy: the frame buffer is the arena, and `view` allocates nothing of its own.** The runtime owns
+  one `ChakaiView` buffer per `chakai_run`. It reserves `CHAKAI_VIEW_PREALLOC` (16 KiB) before every
+  `view` call (a no-op after the first), so a frame of up to 16383 bytes never allocates anywhere.
+  A bigger frame grows the buffer inside the append that crosses the limit (doubling, one
+  `realloc` per crossing, never beyond `CHAKAI_MAX_FRAME_LEN` = 1 MiB); the buffer is never shrunk
+  and is reused by every later frame, so after the largest frame has been drawn once, steady-state
+  `view` calls make **zero** heap calls. It is freed when the run ends.
+- **Audit (src/).** The only `malloc` family calls in `src/` and `include/` are the one `realloc` and
+  the one `free` of the frame buffer in `chakai_view.c`. The tick table (`CHAKAI_MAX_TICKS`), the
+  command union and the message struct are fixed-size values on the stack. Irodori v0.1.0's
+  `irodori_render` writes into the caller's buffer and does not allocate; Kuchi's `kuchi_present`
+  keeps its own output buffer (grown once to the largest frame) and is not part of `view`.
+- **For apps.** A `view` function must not allocate either (checklist item); use stack buffers and
+  `snprintf`, or data `update` prepared in the model. Chakai gives a view no allocator, and there is
+  no scratch API: with a bounded frame there is nothing a scratch arena would add.
+- **Enforcement.** `test_view_alloc` links the test with GNU ld `--wrap` on `malloc` / `calloc` /
+  `realloc` / `free` and counts heap calls inside `view` (also styled appends with Irodori), inside
+  `update` through command execution, and around the reserve boundary (exactly `PREALLOC - 1` bytes
+  fits, one more grows once). `audit.heap_use_is_confined_to_the_frame_buffer` fails if any other file
+  in `src/` starts using the heap. Linux / GNU toolchains only (the interposer).
+- **Failure.** An allocation failure while reserving makes `chakai_run` return `CHAKAI_ERR_NOMEM`
+  as before (terminal restored, `free_model` called, `view` not called for that frame).
+
+### Timestamps and the start-up command (M2)
+
+These answer two requests recorded in the Todomari contract (the glue takes `now_ms` from the app
+because ticks carry no time, and its demo starts animating on a key press because `init` cannot
+return a command).
+
+- **`ChakaiMsg.time_ms` (`int64_t`, appended field).** Every message handed to `update` (key, resize,
+  tick) carries the reading of Chakai's monotonic millisecond clock taken when the message was
+  delivered, that is just before `update`. For a tick this is the delivery time, which is later than the
+  deadline if the loop was busy. The origin is arbitrary, so only differences are meaningful;
+  `chakai_now_ms()` reads the same clock (`int64_t chakai_now_ms(void)`, callable from anywhere,
+  including `init` and `view`). Events Chakai does not forward have no message, so no stamp.
+  Existing code is unaffected (the field is appended; `chakai_msg_from_event` leaves it 0 and the
+  runtime sets it).
+- **Start-up command.** `int chakai_run_with_init_cmd(const ChakaiProgram *, ChakaiInitCmdFn init_cmd,
+  KuchiTerm *)` with `typedef void (*ChakaiInitCmdFn)(void *model, ChakaiCmd *out_cmd)`.
+  `chakai_run(prog, term)` is exactly `chakai_run_with_init_cmd(prog, NULL, term)`. `init_cmd` is called once,
+  after `init` and before the first frame, with `*out_cmd` already "none". The command it writes is
+  executed like one returned by `update`: ticks are armed relative to the clock at that moment
+  (a 0 ms tick is delivered before the loop first waits for input), a batch runs in order, and a quit
+  ends the run before any frame is drawn (result `CHAKAI_OK`, terminal restored, `free_model` called).
+  It is not called if the terminal could not be opened or the program is invalid. `CHAKAI_ERR_FULL`
+  cannot happen from a start-up command in practice (a batch holds at most 8 items and the table 32).
+- **Why a separate function and not a new `ChakaiProgram` field.** An extra trailing member would make
+  the positional initializer `ChakaiProgram p = {&m, NULL, update, view, NULL};`, which every demo and
+  downstream program uses, trigger `-Wmissing-field-initializers` (an error under `-Werror`), the same
+  reason `ChakaiCmd` became a union in M1. A message type "init" was rejected too: it would change
+  the number of `update` calls of every existing program.
+- **Effect on downstream.** Todomari can drop its `now_ms` parameter (use `msg->time_ms`) and start an
+  animation from `init_cmd` (`chakai_now_ms()` for its anchor); that is Todomari's decision and
+  version, nothing in Chakai requires it. Toi's note that "Chakai sends no initial resize" is
+  not changed in M2 (an initial resize message would change the message count of existing
+  programs); it stays an open item below.
+
+### Soak (M2)
+
+- **Harness.** `tests/soak_app.c` is a Chakai program built to run for a long time (a repeating
+  20 ms tick via the start-up command, tick arm / cancel churn through batches, keys, resizes,
+  styled text, and a "big frame" mode that grows the frame buffer to about 150 KB and back) with a
+  fixed-size model. `tests/soak_pty.c` runs it in a pseudo-terminal against the **real Kuchi**,
+  keeps it busy, samples `VmRSS` / `VmHWM` / `VmData` from `/proc/<pid>/status`, and reports the curve.
+- **Verdict.** After a warm-up (the larger of 3 s and 10 % of the run) the samples are split in
+  thirds; "flat" means the median RSS of the last third exceeds the first third's by at most
+  512 kB (configurable). It also fails if the app dies, stops ticking, does not exit 0 after `q`, or
+  leaves the terminal modes changed. At 512 kB over a 30-minute run a leak is detected from roughly
+  10 bytes per 20 ms frame (about 0.5 kB/s); a smaller one is not, and RSS granularity is a page.
+  A control run (`test_soak_pty.detects_a_deliberate_leak`) leaks 4 KiB per tick on purpose and
+  passes only if the harness reports exactly that growth.
+- **How it is run.** CTest label `integration`: `test_soak_pty.short` (20 s, `CHAKAI_SOAK_SHORT_SECONDS`)
+  and the control run. Label `soak`: `test_soak_pty.full`, registered only when
+  `-DCHAKAI_SOAK_SECONDS=<n>` is given (default 0 = off; 1800 for the 30-minute run), so
+  `ctest -L integration` never starts it. See [development.md](development.md#soak-test).
+- **Sanitizers.** ASan's use-after-return fake stack makes the RSS of an instrumented process grow
+  by itself (observed: about 60 kB/s, and flat once `detect_stack_use_after_return=0`), so the
+  soak tests set that option. A soak under ASan measures the program with the sanitizer's own
+  memory behavior mostly switched off; the release-style build is the meaningful curve.
+
+### Requires and hardening notes (M2)
+
+- **No newer upstream is needed.** M2 uses nothing beyond Kuchi v0.1.0 and Irodori v0.1.0; the soak
+  with the real Kuchi runs on v0.1.0 and the pins stay `KUCHI_TAG` / `IRODORI_TAG` = `v0.1.0`.
+- **Kuchi numbering changed.** Kuchi v0.2.0 is the controlling-tty release, Kuchi M1 is being
+  released as v0.3.0 and Kuchi M2 (hardening) will be v0.4.0; those later Kuchi releases are not all
+  available yet. The earlier statement that Chakai M2 / M3 require "Kuchi >= v0.3.0 (M2 hardening)" was
+  wrong on both counts and is corrected here, in [milestones.md](milestones.md) and in
+  [relations.md](relations.md#requires).
+- **Terminal restore after abnormal exit and input caps** are Kuchi's hardening (Kuchi M2, v0.4.0, not
+  released). Chakai does not depend on them: it is an open note, not a requirement (see Open items);
+  the "killing the process leaves the shell usable" metric in milestones.md is only as good as the
+  Kuchi release the app links.
+
+### Version (M2)
+
+`CHAKAI_VERSION_*` and CMake `project(VERSION)` are 0.3.0 (checked at configure time and by
+`test_status`, which compares against the CMake version).
+
+---
+
 ## Compatibility
 
 Current version works with the upstream versions in the Requires table
@@ -221,7 +354,10 @@ Current version works with the upstream versions in the Requires table
 |--------|-------|---------|
 | v0.1.0 (M0) | >= v0.1.0 | >= v0.1.0 |
 | v0.2.0 (M1) | >= v0.1.0 | >= v0.1.0 |
+| v0.3.0 (M2) | >= v0.1.0 | >= v0.1.0 |
 
+M2 needs nothing newer either (Kuchi v0.1.0 serves the soak; Kuchi's own hardening is a separate, unreleased
+milestone of Kuchi, see [Requires and hardening notes](#requires-and-hardening-notes-m2)).
 M1 needs nothing newer than M0: it uses `kuchi_poll` with a finite `timeout_ms` and
 `kuchi_color_level` (both in Kuchi's v0.1.0 header, checked against its contract) and
 `irodori_render` with the style builders (in Irodori's v0.1.0 header). Later rows are tracked
@@ -231,16 +367,29 @@ per milestone in [milestones.md](milestones.md) and recorded in `CHANGELOG.md` a
 
 ## Open items
 
-Contract-level decisions that are **not** made yet (the M0 and M1 ones are resolved above):
+Contract-level decisions that are **not** made yet (the M0, M1 and M2 ones are resolved above):
 
 - A repeating (interval) tick and a sequence command (run B after A); not needed by M1, and tick is
   one-shot by decision. Whether the fixed limits (32 pending ticks, 8 batch items) should grow or
   become allocation-free-but-configurable.
-- What the tick message should carry beyond the id (for example the time it fired), and whether
-  worker threads may enqueue ticks (together with the enqueue API below).
-- Policy for allocation in `view` (no alloc vs arena scratch). The M0 frame buffer
-  allocates on growth and is reused between frames; the M2 policy may change that. If it
-  needs caller-supplied buffers from Irodori, which Irodori tag provides them (M2).
+- Whether worker threads may enqueue ticks (together with the enqueue API below). The tick message
+  now carries its delivery time (`time_ms`, M2); it does not carry the deadline, which an app can
+  keep itself.
+- Whether the frame buffer should be configurable (a different reserve than `CHAKAI_VIEW_PREALLOC`,
+  or a caller-supplied buffer for allocation-free embedded use). M2 settled the policy (reserve,
+  grow only past the high-water mark, never shrink) but not the knob; Irodori v0.1.0 already renders into
+  a caller buffer, so it needs nothing from Irodori.
+- An initial resize message (Toi's note: Chakai sends none, so a program learns the size from
+  `chakai_view_size`). Not done in M2 because it would add an `update` call to every existing program; it
+  would be better introduced together with the M3 message tags.
+- Kuchi hardening (note, not a requirement): terminal restore after abnormal exit (fatal signals,
+  `kill`) and input caps belong to Kuchi M2, to be released as Kuchi v0.4.0 (Kuchi v0.2.0 is the
+  controlling-tty release and Kuchi M1 is v0.3.0; v0.3.0 / v0.4.0 are not all released yet). Chakai
+  pins Kuchi v0.1.0 and its M2 deliverables do not need them; once Kuchi v0.4.0 exists, bump
+  `KUCHI_TAG`, re-run the integration tests and the soak, and add a test that kills the soak
+  app and checks the terminal (that test needs Kuchi's restore and is not possible before).
+- Soak scope: one program (`soak_app`), Linux only, ASan's fake stack switched off for its curve; the
+  Windows backend and long runs of the real demos were not soaked.
 - Color degrade (RGB -> 256 -> 16) is Irodori's M1 item; once Irodori ships it, decide whether
   `chakai_view_append_styled` uses it and which Irodori tag Chakai then requires.
 - Whether `ChakaiMsg` keeps reusing `KuchiKey` once custom message tags exist (M3).

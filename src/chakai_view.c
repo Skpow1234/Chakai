@@ -51,6 +51,15 @@ static int view_reserve(ChakaiView *v, size_t need)
     return CHAKAI_OK;
 }
 
+int chakai_view_prealloc(ChakaiView *v)
+{
+    /* the only place besides growth that touches the heap, and it runs outside view() */
+    if (v->len >= CHAKAI_VIEW_PREALLOC - 1) {
+        return CHAKAI_OK;
+    }
+    return view_reserve(v, CHAKAI_VIEW_PREALLOC - 1 - v->len);
+}
+
 int chakai_view_append(ChakaiView *v, const char *s, size_t len)
 {
     int rc;

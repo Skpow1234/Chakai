@@ -13,6 +13,13 @@ docs point here. Chakai fetches both by git tag (see
 
 Notes:
 
+- **Kuchi versions.** Chakai's pin and minimum stay v0.1.0 for M0, M1, M2 and M3: nothing in these milestones
+  needs a newer Kuchi (the M2 soak runs on the real Kuchi v0.1.0). Kuchi's numbering has since moved
+  on: v0.2.0 is its controlling-tty release, its M1 is being released as v0.3.0 and its M2 (hardening:
+  terminal restore after abnormal exit, input caps) will be v0.4.0, not released yet. Those hardening
+  items improve the "killing the process leaves the shell usable" metric for apps built on Chakai, but they
+  are not a Chakai requirement; they are recorded as a note in
+  [contract.md](contract.md#open-items).
 - **Irodori** is linked from M0 so the view/buffer types are available from the
   first release. The first Chakai milestone whose deliverables actually style a
   view with it is M1 ("View uses Irodori for basic styling").

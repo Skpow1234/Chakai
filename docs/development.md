@@ -6,7 +6,9 @@ Useful CMake options: `CHAKAI_WARNINGS_AS_ERRORS` (default OFF), `CHAKAI_BUILD_T
 `CHAKAI_BUILD_EXAMPLES` (default ON only when Chakai is the top-level project, so consumers
 that fetch Chakai build just the library). Build outputs: the static library `chakai`
 (alias `Chakai::chakai`) and, with examples on, the `counter` and `static_menu` demos
-(`build-linux/counter`, `build-linux/static_menu`; run them in a real terminal).
+(`build-linux/counter`, `build-linux/static_menu`; run them in a real terminal). Soak options (Linux
+tests): `CHAKAI_SOAK_SHORT_SECONDS` (default 20, the run in the `integration` label), `CHAKAI_SOAK_SECONDS`
+(default 0 = off; the full run, label `soak`) and `CHAKAI_SOAK_CSV_DIR`; see [Soak test](#soak-test).
 
 ## Quick start (this repo only)
 
@@ -142,8 +144,9 @@ Upstream headers (and, for Irodori, the real code) are fetched at the pinned tag
 
 | Tier | CTest label | Needs | Tests |
 |------|-------------|-------|-------|
-| Unit | `unit` | no terminal, no network peers | update/view loop, quit/timeout/resize handling, command constructors, view buffer, tick (timing on a virtual clock, poll timeouts, the pending-tick table), batch, the color-level mapping and styled view text, all driven through `kuchi_fake` (plus `test_clock` for the real clock) |
-| Integration | `integration` | real Kuchi and a real tty | the demos (`counter` and `static_menu`) run through the real runtime; `test_counter_pty` and `test_demos_pty` create their own pseudo-terminal, so they need no tty on the host (Linux only) |
+| Unit | `unit` | no terminal, no network peers | update/view loop, quit/timeout/resize handling, command constructors, view buffer, tick (timing on a virtual clock, poll timeouts, the pending-tick table), batch, the color-level mapping and styled view text, all driven through `kuchi_fake` (plus `test_clock` for the real clock); since M2 also message timestamps, the start-up command, the update pure paths (including the demos' `update()` called directly), the allocation-counting `test_view_alloc` (GNU ld `--wrap`, Linux), the source audit `audit.*` and the compile-time `lint.*` checks |
+| Integration | `integration` | real Kuchi and a real tty | the demos (`counter` and `static_menu`) run through the real runtime; `test_counter_pty` and `test_demos_pty` create their own pseudo-terminal, so they need no tty on the host (Linux only); since M2 also the short soak (`test_soak_pty.short`, 20 s) and its leak control run (12 s) |
+| Soak | `soak` | real Kuchi, a pty, 30+ minutes | `test_soak_pty.full`, only registered with `-DCHAKAI_SOAK_SECONDS=<n>`; never part of `unit` or `integration` |
 
 Run them with `ctest -L unit` and `ctest -L integration`. Each `TEST(...)` case of a
 `tests/test_*.c` file is its own CTest test named `<file>.<case>` (CMake scans the sources for
@@ -152,7 +155,39 @@ directly with the case name as its argument.
 
 Unit tests are built from the runtime objects plus `tests/fakes/kuchi_fake.c`; they never link
 libkuchi. To check flakiness of the integration tests: `ctest -L integration --repeat until-fail:20`
-(one `static_menu` scenario waits for the demo's own 1.5 s status tick, so a full pass takes about 2 s).
+(one `static_menu` scenario waits for the demo's own 1.5 s status tick, so a pass over the demos takes about 2 s;
+with the two soak tests of M2 a full `integration` pass takes about 35 s, so 20 repeats take about 12 minutes).
+
+Sanitizers: configure a separate build directory with
+`-DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"`.
+The soak tests set `ASAN_OPTIONS=detect_stack_use_after_return=0` themselves (ASan's fake stack
+otherwise makes RSS creep and reads as a leak); `test_view_alloc` works under ASan too.
+
+### Soak test
+
+`tests/soak_app.c` is a Chakai program made to run for a long time (a repeating tick started by
+`chakai_run_with_init_cmd`, tick arm / cancel churn, keys, resizes, styled output and periodic 150 KB
+frames) and `tests/soak_pty.c` drives it on the **real Kuchi** inside a pseudo-terminal: it sends a key
+every 100 ms, resizes and switches big frames on every `seconds / 10` s (3..60), samples `VmRSS`,
+`VmHWM` and `VmData` from `/proc/<pid>/status` every second (every 10 s for runs over a minute), prints
+the curve and checks it is flat (median RSS of the last third of the post-warm-up samples at most 512 kB
+above the first third), that the app kept ticking, and that it exits 0 on `q` with the terminal modes
+restored.
+
+```powershell
+# the short run (20 s) is part of the integration label
+podman run --rm -v "${PWD}:/work/Chakai" -w /work/Chakai chakai-dev bash -c "cmake -S . -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/b && ctest --test-dir /tmp/b -R test_soak_pty -V"
+
+# the full 30-minute run (label soak, off by default); write the curve to a mounted folder
+podman run -d --name chakai-soak -v "${env:TEMP}\chakai-soak:/out" -v "${PWD}:/work/Chakai" -w /work/Chakai chakai-dev bash -c "cmake -S . -B /tmp/s -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHAKAI_SOAK_SECONDS=1800 -DCHAKAI_SOAK_CSV_DIR=/out && cmake --build /tmp/s && ctest --test-dir /tmp/s -L soak -V | tee /out/chakai-soak.log"
+podman logs -f chakai-soak
+```
+
+Run the soak against a Release (optimized) build; build in `/tmp` inside the container as above (the
+mount is only for sources and the output folder). The harness can also be run by hand:
+`soak_pty <path-to-soak_app> <seconds> [--sample S] [--tick-ms N] [--tolerance-kb K] [--csv file]`.
+`test_soak_pty.detects_a_deliberate_leak` is the control: the app leaks on purpose and the harness
+must report exactly the memory growth.
 
 ### Fakes
 

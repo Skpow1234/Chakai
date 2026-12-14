@@ -6,12 +6,12 @@
 chakai/
   include/chakai/chakai.h   # the whole public surface
   src/
-    chakai_runtime.c        # chakai_run loop, chakai_strerror
+    chakai_runtime.c        # chakai_run / chakai_run_with_init_cmd loop, chakai_now_ms, chakai_strerror
     chakai_cmd.c            # chakai_cmd_* constructors (none, quit, tick, tick_cancel, batch) + execution
     chakai_tick.c           # pending-tick table, poll timeout from it (internal)
     chakai_clock.c          # monotonic millisecond clock (internal; real library only)
     chakai_msg.c            # Kuchi event -> ChakaiMsg (internal)
-    chakai_view.c           # ChakaiView frame buffer (chakai_view_*), Irodori styling helpers
+    chakai_view.c           # ChakaiView frame buffer (chakai_view_*), Irodori styling helpers; the only heap user
     chakai_internal.h       # internal declarations (not installed)
   cmake/
     Dependencies.cmake      # FetchContent: Kuchi, Irodori (pinned by tag)
@@ -24,12 +24,18 @@ chakai/
     test_*.c                # unit tests (label unit), one file per feature
     test_counter_pty.c      # runs the counter demo in a pty (label integration, Linux)
     test_demos_pty.c        # runs static_menu (and the styled counter) in a pty (integration, Linux)
+    test_msg_time.c / test_init_cmd.c / test_update_pure.c   # M2: timestamps, start-up command, update pure paths
+    test_counter_update.c / test_menu_update.c   # M2: the demos' update() called directly (demo source compiled in)
+    test_view_alloc.c       # M2: allocation-counting interposer (--wrap) proves the view path does not allocate
+    audit_alloc.cmake       # M2: source audit, the frame buffer is the only heap user in src/
+    lint/model_rules.c + compile_expect.cmake   # M2: compile-time checks of the update-only mutation rule
+    soak_app.c / soak_pty.c # M2: long-running program + pty harness that samples RSS (integration short run, soak label full run)
     CMakeLists.txt
   examples/
     counter.c               # M0 demo
     static_menu.c           # M1 demo (tick + batch + Irodori styling)
   .github/workflows/ci.yml
-  docs/
+  docs/                     # incl. review-checklist.md (update-only mutation review checklist)
   CMakeLists.txt
   CHANGELOG.md
   CONTRIBUTING.md
@@ -42,8 +48,8 @@ Everything above exists. The runtime
 sources are built once as the CMake OBJECT library `chakai_objs`; the real static library
 `chakai` and the unit tests both reuse those objects (the tests with `kuchi_fake` instead of
 libkuchi, and with the fake's virtual clock instead of `chakai_clock.c`). The decisions behind the
-M0 and M1 shape are in [contract.md](contract.md#decisions-made-in-m0) and
-[contract.md](contract.md#decisions-made-in-m1).
+M0, M1 and M2 shape are in [contract.md](contract.md#decisions-made-in-m0),
+[contract.md](contract.md#decisions-made-in-m1) and [contract.md](contract.md#decisions-made-in-m2).
 
 ---
 
@@ -71,6 +77,7 @@ int chakai_run(ChakaiProgram *prog, /* KuchiTerm* */ void *term);
 void chakai_cmd_none(ChakaiCmd *c);
 void chakai_cmd_quit(ChakaiCmd *c);
 void chakai_cmd_tick(ChakaiCmd *c, int every_ms); /* v0.2.0: int chakai_cmd_tick(c, id, after_ms), one-shot */
+/* v0.3.0 adds: ChakaiMsg.time_ms, int64_t chakai_now_ms(void), chakai_run_with_init_cmd(prog, init_cmd, term) */
 ```
 
 ### Runtime sketch
@@ -85,7 +92,19 @@ loop:
   kuchi_present(buffer)
 ```
 
-**Convention:** `update` is the **only** mutator of the model.
+**Convention:** `update` is the **only** mutator of the model. M2 documented the rule in
+[contract.md](contract.md#update-only-mutation-m2), added a review checklist
+([review-checklist.md](review-checklist.md)) and compile-time tests that a view cannot write the model
+(`view` takes `const void *`, `update` takes a `const ChakaiMsg *`).
+
+**Allocation:** the runtime's frame buffer is the arena. It is reserved (16 KiB) outside `view`, grows only past the
+high-water mark and is reused, so a steady-state `view` makes no heap call and a `view` must not allocate
+either ([policy](contract.md#view-allocation-policy-m2)). Pending ticks, commands and messages are fixed-size
+stack values; `chakai_view.c` is the only file in `src/` that touches the heap (audited by a test).
+
+**Time:** every message carries `time_ms` from the same monotonic clock that schedules ticks
+(`chakai_now_ms`), and a program can return a command from its start-up with
+`chakai_run_with_init_cmd` (both added in M2; [decisions](contract.md#timestamps-and-the-start-up-command-m2)).
 
 ### Kuchi calls the runtime uses
 

@@ -16,6 +16,9 @@ struct ChakaiView {
 void chakai_view_init(ChakaiView *v, const KuchiTerm *term);
 void chakai_view_reset(ChakaiView *v);   /* empty the frame, clear the error, keep the memory */
 void chakai_view_release(ChakaiView *v); /* free the memory */
+/* Reserve CHAKAI_VIEW_PREALLOC bytes (no-op once the buffer is at least that big), so that
+   small frames never allocate inside view(). CHAKAI_OK or CHAKAI_ERR_NOMEM. */
+int  chakai_view_prealloc(ChakaiView *v);
 
 /*
  * Translate a Kuchi event into a message.

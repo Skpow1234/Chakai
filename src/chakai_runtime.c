@@ -20,6 +20,10 @@ const char *chakai_strerror(int code)
 static int draw(const ChakaiProgram *prog, ChakaiView *view, KuchiTerm *t)
 {
     chakai_view_reset(view);
+    /* reserve the frame memory here, outside view(), so a small frame never allocates in it */
+    if (chakai_view_prealloc(view) != CHAKAI_OK) {
+        return CHAKAI_ERR_NOMEM;
+    }
     prog->view(prog->model, view);
     if (view->err != 0) {
         return view->err;
@@ -30,7 +34,17 @@ static int draw(const ChakaiProgram *prog, ChakaiView *view, KuchiTerm *t)
     return CHAKAI_OK;
 }
 
+int64_t chakai_now_ms(void)
+{
+    return chakai_clock_ms();
+}
+
 int chakai_run(const ChakaiProgram *prog, KuchiTerm *term)
+{
+    return chakai_run_with_init_cmd(prog, NULL, term);
+}
+
+int chakai_run_with_init_cmd(const ChakaiProgram *prog, ChakaiInitCmdFn init_cmd, KuchiTerm *term)
 {
     KuchiTerm *t = term;
     const int owns_term = (term == NULL);
@@ -40,8 +54,8 @@ int chakai_run(const ChakaiProgram *prog, KuchiTerm *term)
     ChakaiCmd cmd;
     KuchiEvent ev;
     int last_was_tick = 0; /* the previous message was a tick: let input go first */
-    int quit;
-    int rc;
+    int quit = 0;
+    int rc = CHAKAI_OK;
 
     if (prog == NULL || prog->update == NULL || prog->view == NULL) {
         return CHAKAI_ERR_ARG;
@@ -66,8 +80,15 @@ int chakai_run(const ChakaiProgram *prog, KuchiTerm *term)
         prog->init(prog->model);
     }
 
-    rc = draw(prog, &view, t); /* first frame before waiting for input */
-    while (rc == CHAKAI_OK) {
+    if (init_cmd != NULL) {
+        chakai_cmd_none(&cmd);
+        init_cmd(prog->model, &cmd);
+        rc = chakai_cmd_execute(&cmd, &ticks, chakai_clock_ms(), &quit);
+    }
+    if (rc == CHAKAI_OK && !quit) {
+        rc = draw(prog, &view, t); /* first frame before waiting for input */
+    }
+    while (rc == CHAKAI_OK && !quit) {
         int tick_id = 0;
         int is_tick = 0;
 
@@ -100,6 +121,7 @@ int chakai_run(const ChakaiProgram *prog, KuchiTerm *term)
         } else if (chakai_msg_from_event(&msg, &ev) != 1) {
             continue; /* an event type Chakai does not forward */
         }
+        msg.time_ms = chakai_clock_ms(); /* delivery time, for every message type */
         chakai_cmd_none(&cmd);
         prog->update(prog->model, &msg, &cmd);
         quit = 0;

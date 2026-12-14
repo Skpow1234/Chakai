@@ -57,4 +57,8 @@ Every feature ships with **at least 5 unit tests in the same commit**.
 - [ ] New feature has at least 5 unit tests (Rule 2)
 - [ ] `CHANGELOG.md` updated under `## [Unreleased]`
 - [ ] Docs changed if the public API or behavior changed (`docs/contract.md`, `docs/development.md`)
+- [ ] A new or changed `ChakaiProgram` (demo, example, app glue) passes the
+      [review checklist](docs/review-checklist.md): `update` is the only mutator of the model and `view` neither mutates nor allocates
+- [ ] Code that could allocate on the update/view path was checked against the view allocation policy
+      (`ctest -L unit` runs `test_view_alloc` and the `audit.*` test)
 - [ ] Commit message lists any platform or test tier that was **not** run
