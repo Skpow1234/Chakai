@@ -12,6 +12,10 @@ for v0.1.0 are listed under [Decisions (made in M0)](#decisions-made-in-m0), tho
 |--------|---------|-----------|
 | `include/chakai/chakai.h` | The whole public surface: `ChakaiProgram`, `ChakaiMsg`, `ChakaiCmd`, `ChakaiView`, `chakai_run`, `chakai_run_with_init_cmd` and `chakai_now_ms` (since v0.3.0), `chakai_cmd_*` constructors, `chakai_view_*` functions (including the Irodori styling helpers), `chakai_color_level_to_irodori`, `ChakaiError` / `chakai_strerror`, version macros. It includes `<kuchi/kuchi.h>` (for `KuchiTerm`, `KuchiKey`, `KUCHI_MOD_*`) and, since v0.2.0, `<irodori/irodori.h>` (for `IrodoriStyle`, `irodori_color_level`). | experimental until v1.0.0 |
 
+Decided for the patch release **v0.3.1**, **not in v0.3.0** (nothing implemented yet): `ChakaiOptions` and
+`chakai_run_ex` in the same header (see
+[Decisions (planned: controlling-terminal option)](#decisions-planned-controlling-terminal-option)).
+
 Everything under `src/` (including `chakai_internal.h`) is internal and not installed.
 The public surface is meant to stay small enough to explain on one diagram.
 
@@ -24,6 +28,11 @@ The public surface is meant to stay small enough to explain on one diagram.
 - `v1.0.0` = the success metrics in milestones.md are met and this contract is
   declared stable.
 - All `0.x` releases: a minor bump **may** break the API.
+- **Patch releases.** In `0.x`, a patch tag (`v0.x.y`, y > 0) may add API **additively** (new functions, types or
+  trailing fields); it never changes or removes an existing signature or behavior, so a consumer pinned to the
+  previous tag keeps compiling. The first one is **v0.3.1** (the controlling-terminal option, see
+  [Decisions (planned)](#decisions-planned-controlling-terminal-option)); a patch tag may also raise an upstream
+  pin when the addition needs it (v0.3.1 raises Kuchi to v0.2.0).
 - Version macros in `chakai/chakai.h`: `CHAKAI_VERSION_MAJOR`,
   `CHAKAI_VERSION_MINOR`, `CHAKAI_VERSION_PATCH`. CMake fails at configure time if
   they disagree with `project(Chakai VERSION ...)`.
@@ -46,6 +55,7 @@ The public surface is meant to stay small enough to explain on one diagram.
 | `ChakaiCmd` and `chakai_cmd_none` / `_quit` / `_tick` / `_tick_cancel` / `_batch` | experimental | Commands are data; tick, tick cancel and batch arrived in M1; the layout (a union) may still change |
 | `ChakaiView`, `chakai_view_append` / `_puts` / `_size` | experimental | The frame buffer `view` writes into; its [allocation policy](#view-allocation-policy-m2) was settled in M2 |
 | `chakai_now_ms`, `chakai_run_with_init_cmd` + `ChakaiInitCmdFn` | experimental | Added in M2: the clock behind `ChakaiMsg.time_ms`, and `chakai_run` with a start-up command; both are small additions, neither changes an existing signature |
+| `ChakaiOptions`, `chakai_run_ex` (decided for v0.3.1, not released; names provisional) | experimental | Options struct with a terminal-mode field and the start-up command, and a new entry point; `chakai_run` and `chakai_run_with_init_cmd` stay unchanged. See [Decisions (planned)](#decisions-planned-controlling-terminal-option) |
 | `chakai_view_append_styled`, `chakai_view_color_level`, `chakai_color_level_to_irodori` | experimental | Irodori styling for views and the Kuchi -> Irodori level mapping (M1) |
 | `ChakaiError`, `chakai_strerror` | experimental | Provisional names and values; `CHAKAI_ERR_FULL` was added in M1 |
 | Extension hooks (custom msg tags, external tick / focus-routing hooks) | experimental | Planned for M3; shape not decided |
@@ -345,6 +355,31 @@ return a command).
 
 ---
 
+## Decisions (planned: controlling-terminal option)
+
+Decided by the project owner after v0.3.0; it ships as the additive **patch release v0.3.1** (not with M3 /
+v0.4.0, which stays "Extension points"). **Docs only, nothing is implemented or released yet**, and the
+names below are provisional. It stays `experimental`. The reason: Chakai v0.3.0 opens the terminal with
+`kuchi_open` when given none, which needs stdin and stdout to be terminals, so a program fed by a pipe
+(Yomi's `cmd | yomi`) cannot run. The option lives in Chakai, so the apps above it (Yomi) do not link
+Kuchi directly and Kuchi stays transitive for them.
+
+| Item | Planned shape |
+|------|---------------|
+| Release | Patch release **v0.3.1**: additive, changes no existing API; raises the Kuchi pin to v0.2.0 in that release |
+| `ChakaiOptions` | An options struct; zero-initialized = today's behavior. Fields: the terminal mode and the start-up command (the same role as the `init_cmd` argument of `chakai_run_with_init_cmd`), so Yomi passes its initial command together with the terminal mode |
+| Terminal mode | `default` = `kuchi_open` semantics (as `chakai_run` today); `controlling-tty` = open the controlling terminal through Kuchi's `kuchi_open_ex` with `KUCHI_OPEN_CONTROLLING_TTY`, so stdin and stdout may be pipes. Needs Kuchi >= v0.2.0 |
+| `chakai_run_ex(app, &options)` | New entry point taking the options; every other behavior (alternate screen, loop order, model lifetime, restore on every path) is as for `chakai_run` |
+| `chakai_run`, `chakai_run_with_init_cmd` | Unchanged (same signatures and behavior) |
+| Failure | No controlling terminal (or the open fails): `chakai_run_ex` returns an error, `CHAKAI_ERR_TERM` (the same code and model rules as a failed `kuchi_open` today). Chakai never exits the process and never prints |
+| Upstream | Chakai's Kuchi minimum rises from v0.1.0 to v0.2.0 in v0.3.1; see [relations.md](relations.md#requires) |
+
+The reason for a new function rather than a new `ChakaiProgram` member is the one given for
+`chakai_run_with_init_cmd`: positional initializers must keep compiling under `-Werror`. This is also
+the first field of the general options struct in [roadmap.md](roadmap.md#program-options).
+
+---
+
 ## Compatibility
 
 Current version works with the upstream versions in the Requires table
@@ -355,6 +390,9 @@ Current version works with the upstream versions in the Requires table
 | v0.1.0 (M0) | >= v0.1.0 | >= v0.1.0 |
 | v0.2.0 (M1) | >= v0.1.0 | >= v0.1.0 |
 | v0.3.0 (M2) | >= v0.1.0 | >= v0.1.0 |
+
+The controlling-terminal option (patch release v0.3.1) is the first Chakai feature that needs
+Kuchi >= v0.2.0 (`kuchi_open_ex`); the v0.3.1 row (Kuchi >= v0.2.0, Irodori >= v0.1.0) is added when it is tagged.
 
 M2 needs nothing newer either (Kuchi v0.1.0 serves the soak; Kuchi's own hardening is a separate, unreleased
 milestone of Kuchi, see [Requires and hardening notes](#requires-and-hardening-notes-m2)).
@@ -369,6 +407,12 @@ per milestone in [milestones.md](milestones.md) and recorded in `CHANGELOG.md` a
 
 Contract-level decisions that are **not** made yet (the M0, M1 and M2 ones are resolved above):
 
+- **Controlling-terminal option: names and shape only** (the approach, the release v0.3.1 and the start-up
+  command in the options are decided, see
+  [Decisions (planned)](#decisions-planned-controlling-terminal-option)): the final names (`ChakaiOptions`,
+  `chakai_run_ex`, the mode values), whether the options also carry a caller-owned terminal, and what a
+  caller-owned terminal does when a mode is also set. A run on a terminal opened this way has never been
+  exercised.
 - A repeating (interval) tick and a sequence command (run B after A); not needed by M1, and tick is
   one-shot by decision. Whether the fixed limits (32 pending ticks, 8 batch items) should grow or
   become allocation-free-but-configurable.

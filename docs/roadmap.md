@@ -11,9 +11,9 @@ How to read the tables:
 
 | Column | Meaning |
 |--------|---------|
-| Needs | Upstream repo and minimum tag the item depends on. `none` = Chakai alone. `tag TBD` = the upstream release that provides it does not exist or is not decided yet (Chakai pins Kuchi v0.1.0 and Irodori v0.1.0, see [relations.md](relations.md#requires)); a roadmap item never changes the pins by itself |
+| Needs | Upstream repo and minimum tag the item depends on. `none` = Chakai alone. `tag TBD` = the upstream release that provides it does not exist or is not decided yet (Chakai pins Kuchi v0.1.0 and Irodori v0.1.0, see [relations.md](relations.md#requires)); a roadmap item never changes the pins by itself; the one exception is the decided controlling-terminal option, which raises the Kuchi minimum to v0.2.0 in the patch release v0.3.1 that ships it |
 | Priority | P1 = blocks real applications or other roadmap items; P2 = clearly useful; P3 = nice to have |
-| Status | Planned = wanted, design pending; Idea = to be evaluated, may be dropped |
+| Status | Decided = the approach is chosen (names may still change), not implemented; Planned = wanted, design pending; Idea = to be evaluated, may be dropped |
 | (found in review) | Not in the original wish list; added while reviewing what a mature runtime needs |
 
 ## Shipped (for context)
@@ -92,7 +92,8 @@ M3 (custom message tags, Todomari tick hook, Ryouiki focus-routing hook) is trac
 
 | Feature | What it is / why | Needs | Priority | Status |
 |---------|------------------|-------|----------|--------|
-| Options struct + new entry point | One place for run-time choices: alt screen on / off, mouse mode, frame-rate cap and coalescing, input source and output sink, color-level override, signal policy. A new function (`chakai_run_with_options`) rather than a new `ChakaiProgram` member, for the same reason as `chakai_run_with_init_cmd`: positional initializers must keep compiling under `-Werror`. Zero-initialized options = today's behavior | none (each field is gated by its own item) | P1 | Planned |
+| Options struct + new entry point | One place for run-time choices: terminal mode, alt screen on / off, mouse mode, frame-rate cap and coalescing, input source and output sink, color-level override, signal policy. A new function rather than a new `ChakaiProgram` member, for the same reason as `chakai_run_with_init_cmd`: positional initializers must keep compiling under `-Werror`. Zero-initialized options = today's behavior. **Decided (first fields, release v0.3.1):** the terminal mode, with a controlling-tty value, and the start-up command, via `ChakaiOptions` and `chakai_run_ex` (provisional names; this row first called the function `chakai_run_with_options`); see [contract.md](contract.md#decisions-planned-controlling-terminal-option) and the [patch release note](milestones.md#patch-release-note-controlling-terminal-option-v031). The other fields stay gated by their own items | Kuchi >= v0.2.0 for the terminal mode (decided, v0.3.1); none for the rest (each field is gated by its own item) | P1 | Decided (terminal mode); the rest Planned |
+| Controlling-terminal run (decided) | Run a program on the controlling terminal when stdin / stdout are pipes (a pager such as Yomi's `cmd \| yomi`): the terminal-mode field of the options struct above, `kuchi_open_ex` with `KUCHI_OPEN_CONTROLLING_TTY`; failure is an error return, never an exit | Kuchi >= v0.2.0 | P1 | Decided (v0.3.1, not implemented) |
 | Color-level override | Force none / 16 / 256 / true color regardless of what Kuchi detects (tests, recordings, CI logs) | none | P3 | Planned |
 | Signal handling policy | Choose who handles interrupt / terminate / stop / continue signals: Kuchi's restore only (today), Chakai turning them into messages, or the app. Today Chakai installs no handlers | Kuchi (coordination; tag TBD) | P2 | Planned |
 
@@ -150,7 +151,7 @@ Gallery candidates:
 
 ## Open questions
 
-- **Entry point shape.** One options struct and one new function, or one function per feature? The M2 lesson (positional `ChakaiProgram` initializers) rules out new members, but a growing options struct has the same risk later.
+- **Entry point shape.** Decided for the terminal mode: one options struct (`ChakaiOptions`) and one new function (`chakai_run_ex`), names provisional. Still open: one struct for every later feature, or one function per feature? The M2 lesson (positional `ChakaiProgram` initializers) rules out new members, but a growing options struct has the same risk later.
 - **Messages with payloads.** `ChakaiMsg` is a flat struct with no pointers. A paste, a clipboard answer or a process exit text does not fit; options are chunked messages, a length plus a pointer valid only during `update`, or a side buffer owned by the runtime.
 - **Does `ChakaiMsg` keep reusing `KuchiKey`** once custom tags, mouse and focus messages exist (already an open item for M3)?
 - **Heap rule.** The frame buffer is the only heap user in `src/` and a test audits it. A message queue for injection, subscriptions and a diff renderer need memory: fixed-size tables with a stated overflow policy, or an audited exception?

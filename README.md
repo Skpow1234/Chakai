@@ -3,7 +3,7 @@
 **茶会** — *tea gathering / session*  
 App-loop runtime for the Chakai Stack. C17 static library.
 
-**Requires:** Kuchi >= v0.1.0, Irodori >= v0.1.0 (see [docs/relations.md](docs/relations.md#requires)).
+**Requires:** Kuchi >= v0.1.0, Irodori >= v0.1.0 (see [docs/relations.md](docs/relations.md#requires)). The controlling-terminal option (decided, not yet released) ships as the patch release v0.3.1 and raises the Kuchi minimum to v0.2.0 in that release.
 
 ## Documentation
 

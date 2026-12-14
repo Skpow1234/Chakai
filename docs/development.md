@@ -198,6 +198,10 @@ comes from the fetched Kuchi tag, so there is no drift.
 |------|----------------------------|--------------------------------|------|
 | `kuchi_fake` | In-memory Kuchi: a scripted queue of key / resize events (plus timeouts, early wake-ups and poll errors) goes in; events can be given an arrival time on a virtual clock that `kuchi_poll` advances and that stands in for Chakai's real clock, and every poll's timeout is logged, so tick timing is tested without sleeping; presented frames are captured; open / close / alt-screen calls are recorded in a call log; open, enter-alt and present failures can be injected | The Kuchi functions Chakai's runtime calls: `kuchi_open` / `kuchi_close` (open / restore), `kuchi_poll` (poll event), `kuchi_present`, `kuchi_size`, `kuchi_color_level` (caps); plus `kuchi_enter_alt` / `kuchi_leave_alt` (the runtime calls them) | `tests/fakes/kuchi_fake.c` (+ `kuchi_fake.h` for the test-side script/inspect API) |
 
+Planned with the controlling-terminal option (patch release v0.3.1, not implemented): `kuchi_fake` also provides `kuchi_open_ex`, recording the
+flags it was given (`KUCHI_OPEN_CONTROLLING_TTY`) and able to fail the open, so the new entry point is unit-tested without a
+terminal; the real path is covered by an `integration` test with stdin from a pipe.
+
 When the script runs out, a blocking `kuchi_poll` returns `KUCHI_ERR_IO` (closed input), so a program that
 forgets to quit fails instead of hanging; a poll with a finite timeout (a pending tick) lets virtual time pass
 and returns 0, at most 2000 times, then fails the same way. Call `kuchi_fake_reset()` at the start of every case.

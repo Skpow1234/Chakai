@@ -5,6 +5,15 @@ policy in [docs/contract.md](docs/contract.md#versioning).
 
 ## [Unreleased]
 
+- Docs only (no code): a decision is recorded for the additive patch release **v0.3.1** (not M3 / v0.4.0, which
+  stays "Extension points"): an experimental options struct (`ChakaiOptions`, provisional names) with a
+  terminal-mode field and the start-up command, and a new entry point (`chakai_run_ex`) that can open the
+  controlling terminal through Kuchi's `kuchi_open_ex`, so a program can run when stdin / stdout are pipes (first
+  consumer: Yomi, which passes its initial command together with the terminal mode). It changes no existing API
+  (`chakai_run` and `chakai_run_with_init_cmd` stay unchanged) and raises the Kuchi pin from v0.1.0 to v0.2.0 in
+  that release. Nothing is implemented or tagged yet. See `docs/contract.md`, `docs/milestones.md`,
+  `docs/roadmap.md` and `docs/relations.md`.
+
 ## [0.3.0] - 2026-12-14
 
 - M2 hardening:

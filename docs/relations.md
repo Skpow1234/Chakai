@@ -7,14 +7,18 @@
 | Kuchi | hard | v0.1.0 (M0) | core | Event source + present sink |
 | Irodori | hard | v0.1.0 (M0) | core | View styling / width |
 
+The rows show the **released** state (v0.3.0). The controlling-terminal option (decided, ships as the patch
+release **v0.3.1**) raises Kuchi to **v0.2.0** (`kuchi_open_ex`); the row is updated when v0.3.1 is tagged.
+
 This table is the only authoritative statement of Chakai's dependencies; other
 docs point here. Chakai fetches both by git tag (see
 [development.md](development.md#dependencies)).
 
 Notes:
 
-- **Kuchi versions.** Chakai's pin and minimum stay v0.1.0 for M0, M1, M2 and M3: nothing in these milestones
-  needs a newer Kuchi (the M2 soak runs on the real Kuchi v0.1.0). Kuchi's numbering has since moved
+- **Kuchi versions.** Chakai's pin and minimum are v0.1.0 for M0, M1 and M2 (no M3 deliverable needs a newer
+  one); the exception is the patch release v0.3.1 (controlling-terminal option, below), which raises them to
+  v0.2.0, and a later tag such as M3 / v0.4.0 keeps that pin. The M2 soak ran on the real Kuchi v0.1.0. Kuchi's numbering has since moved
   on: v0.2.0 is its controlling-tty release, its M1 is being released as v0.3.0 and its M2 (hardening:
   terminal restore after abnormal exit, input caps) will be v0.4.0, not released yet. Those hardening
   items improve the "killing the process leaves the shell usable" metric for apps built on Chakai, but they
@@ -26,6 +30,10 @@ Notes:
 - **Ownership rule:** Chakai owns the mapping from Kuchi's capability level
   (`KuchiColorLevel`) to Irodori's `irodori_color_level`. Irodori does not depend
   on Kuchi; Kuchi does not know Irodori.
+- **Controlling-terminal option (decided, release v0.3.1).** Decided after v0.3.0: the patch release v0.3.1 ships
+  it and needs Kuchi >= v0.2.0 (`kuchi_open_ex` with `KUCHI_OPEN_CONTROLLING_TTY`), so v0.3.1 is the first Chakai
+  release whose pin moves past Kuchi v0.1.0. Apps built on Chakai (Yomi) get the controlling terminal through Chakai and do not link
+  Kuchi themselves; see [contract.md](contract.md#decisions-planned-controlling-terminal-option).
 - Per-milestone minimum upstream tags are in [milestones.md](milestones.md).
 
 ---
@@ -72,5 +80,6 @@ are informational and not a promise; Chakai has no knowledge of them.
 | **Toi** | Informational: forms can be Chakai programs / sub-models |
 | **Todomari** | Informational: values can arrive as Chakai msgs via an optional glue target on its side (`todomari_chakai`) |
 | **Ryouiki** | Informational: focus/hit-test results can be routed as key/mouse msgs via an optional glue target on its side (`ryouiki_chakai`) |
+| **Yomi** | Informational: the first consumer of the controlling-terminal option (v0.3.1; `cmd \| yomi`) |
 | **Enpei** | Informational: may host `chakai_run` over an SSH PTY |
 | **Kogatana** | Informational: may use a thin one-shot Chakai program |

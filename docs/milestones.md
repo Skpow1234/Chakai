@@ -10,11 +10,21 @@
 | M3 - Extension points | v0.4.0 | Kuchi >= v0.1.0 (M0), Irodori >= v0.1.0 (M0) |
 
 Kuchi's own numbering has moved on (v0.2.0 = controlling-tty release, M1 = v0.3.0, M2 hardening = v0.4.0,
-not all released yet); Chakai's pin stays Kuchi v0.1.0, and nothing in M2 or M3 needs a newer one. Kuchi's
+not all released yet); Chakai's pin stays Kuchi v0.1.0 until the patch release v0.3.1, and nothing in M2 or M3
+needs a newer one by itself. Kuchi's
 hardening (terminal restore after abnormal exit, input caps) is a note for Chakai, not a requirement: see
 [contract.md](contract.md#requires-and-hardening-notes-m2).
 
 Authoritative dependency kinds: [relations.md](relations.md#requires).
+
+### Patch releases
+
+Besides the milestone tags above, a patch tag (`v0.x.y`, y > 0) may add API **additively** while the version is
+0.x (new functions, types or fields at the end; no existing signature or behavior changes). The first one is
+**v0.3.1**: the controlling-terminal option, described in the
+[patch release note](#patch-release-note-controlling-terminal-option-v031) below. It also raises the Kuchi pin
+to v0.2.0, so a milestone tagged after it (M3 / v0.4.0) keeps Kuchi >= v0.2.0 as its effective minimum, although
+no M3 deliverable needs more than v0.1.0 by itself.
 
 ### M0 — Skeleton (release: v0.1.0)
 **Goal:** a minimal init/update/view loop that reads Kuchi key/resize events and exits cleanly.
@@ -103,6 +113,23 @@ Kuchi's own hardening (not released). Decisions: [contract.md](contract.md#decis
 **Verify:** `ctest -L unit` has tests that register a custom message tag and each hook through `kuchi_fake`; the two demos still pass `ctest -L integration` unchanged.
 
 **Requires:** Kuchi >= v0.1.0 (no new Kuchi feature is needed for hooks; Kuchi's own hardening releases are a note, not a requirement, see [contract.md](contract.md#requires-and-hardening-notes-m2)); Irodori >= v0.1.0.
+
+### Patch release note: controlling-terminal option (v0.3.1)
+
+Not a numbered milestone and nothing is implemented yet. Decided after v0.3.0: Chakai gains an experimental
+options struct (`ChakaiOptions`) with a terminal-mode field and the start-up command, and a new entry point
+(`chakai_run_ex`), so a program can run on the **controlling terminal** while stdin / stdout are pipes (first
+consumer: Yomi's `cmd | yomi`, which passes its initial command together with the terminal mode).
+`chakai_run` and `chakai_run_with_init_cmd` stay unchanged. Details and open naming
+questions: [contract.md](contract.md#decisions-planned-controlling-terminal-option).
+
+- **Tag:** v0.3.1, an additive patch release (see [Patch releases](#patch-releases)). It is **not** part of M3:
+  M3 stays "Extension points" at v0.4.0.
+- **Requires:** Kuchi >= v0.2.0 (`kuchi_open_ex`, `KUCHI_OPEN_CONTROLLING_TTY`); Irodori >= v0.1.0. This is the
+  first release that needs a newer Kuchi than v0.1.0, so `KUCHI_TAG` is bumped to v0.2.0 in v0.3.1.
+- **Verify (when implemented):** `ctest -L unit` with `kuchi_fake` extended for `kuchi_open_ex` (records the
+  flags, can fail the open); `ctest -L integration` runs a program in a pty with stdin from a pipe; a failed
+  controlling-terminal open returns an error and leaves the program's model with the app.
 
 ---
 
