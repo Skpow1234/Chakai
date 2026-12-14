@@ -3,9 +3,9 @@
 **茶会** — *tea gathering / session*  
 App-loop runtime for the Chakai Stack. C17 static library.
 
-Inspiration (ideas only, not an API clone): **Bubble Tea** — Elm-style
-`init` / `update` / `view`. **Chakai** is the ritual center of the stack: a
-session where messages arrive, the model changes, and a view is served.
+Design: the Elm architecture (model-update-view) in C — `init` / `update` /
+`view`. **Chakai** is the ritual center of the stack: a session where messages
+arrive, the model changes, and a view is served.
 
 ---
 
@@ -45,7 +45,7 @@ cloning this repo alone is enough to build and unit-test it.
 - Hit-testing (**Ryouiki**)
 - SSH hosting (**Enpei**)
 - Painting from worker threads
-- Cloning Bubble Tea’s Go API surface
+- Copying another toolkit’s API surface
 
 ---
 
@@ -56,4 +56,4 @@ cloning this repo alone is enough to build and unit-test it.
 | What is Chakai? | The **init/update/view** session runtime |
 | MVP? | Loop + key/resize + quit/tick + two demos |
 | Hardest parts? | Cmd design, ownership, resisting “just printf” |
-| Not a Go port? | Mutable model, C idioms, Japanese product name |
+| Design stance? | Mutable model, C idioms, Japanese product name |

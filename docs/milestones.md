@@ -120,3 +120,6 @@ then run the counter demo on a real tty.
 2. Two official demos share one loop without forking runtime code.
 3. Killing the process still leaves the shell usable (via Kuchi restore).
 4. Widget authors never need to open a console.
+
+
+Features beyond M3: see [roadmap.md](roadmap.md).

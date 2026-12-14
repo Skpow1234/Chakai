@@ -17,6 +17,7 @@ All project documentation lives in [`docs/`](docs/).
 | [docs/contract.md](docs/contract.md) | Public headers, versioning, API stability |
 | [docs/tech-stack.md](docs/tech-stack.md) | Language (C17), build, platform and library choices |
 | [docs/milestones.md](docs/milestones.md) | Milestones M0-M3 and success metrics |
+| [docs/roadmap.md](docs/roadmap.md) | Backlog of features planned beyond M3 (not a release plan) |
 | [docs/review-checklist.md](docs/review-checklist.md) | Review checklist and sample lint for programs: `update` is the only mutator of the model |
 | [docs/security.md](docs/security.md) | Security considerations and threat notes |
 | [docs/development.md](docs/development.md) | Build, test and run locally (Podman and native gcc), dependencies and fakes |
