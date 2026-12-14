@@ -39,12 +39,28 @@ int64_t chakai_now_ms(void)
     return chakai_clock_ms();
 }
 
-int chakai_run(const ChakaiProgram *prog, KuchiTerm *term)
+/* Open the terminal Chakai owns, in the given mode. Returns the terminal or NULL. */
+static KuchiTerm *open_term(ChakaiTermMode mode)
 {
-    return chakai_run_with_init_cmd(prog, NULL, term);
+    KuchiTerm *t = NULL;
+    int rc;
+
+    if (mode == CHAKAI_TERM_CONTROLLING_TTY) {
+        KuchiOpenOptions o;
+
+        memset(&o, 0, sizeof o);
+        o.flags = KUCHI_OPEN_CONTROLLING_TTY;
+        rc = kuchi_open_ex(&t, &o);
+    } else {
+        rc = kuchi_open(&t);
+    }
+    return rc == KUCHI_OK ? t : NULL;
 }
 
-int chakai_run_with_init_cmd(const ChakaiProgram *prog, ChakaiInitCmdFn init_cmd, KuchiTerm *term)
+/* The one run path behind chakai_run, chakai_run_with_init_cmd and chakai_run_ex.
+   `mode` only matters when `term` is NULL (Chakai opens the terminal). */
+static int run_impl(const ChakaiProgram *prog, ChakaiInitCmdFn init_cmd, KuchiTerm *term,
+                    ChakaiTermMode mode)
 {
     KuchiTerm *t = term;
     const int owns_term = (term == NULL);
@@ -62,8 +78,8 @@ int chakai_run_with_init_cmd(const ChakaiProgram *prog, ChakaiInitCmdFn init_cmd
     }
 
     if (owns_term) {
-        t = NULL;
-        if (kuchi_open(&t) != KUCHI_OK || t == NULL) {
+        t = open_term(mode);
+        if (t == NULL) {
             return CHAKAI_ERR_TERM;
         }
     }
@@ -141,4 +157,29 @@ int chakai_run_with_init_cmd(const ChakaiProgram *prog, ChakaiInitCmdFn init_cmd
         prog->free_model(prog->model);
     }
     return rc;
+}
+
+int chakai_run(const ChakaiProgram *prog, KuchiTerm *term)
+{
+    return run_impl(prog, NULL, term, CHAKAI_TERM_DEFAULT);
+}
+
+int chakai_run_with_init_cmd(const ChakaiProgram *prog, ChakaiInitCmdFn init_cmd, KuchiTerm *term)
+{
+    return run_impl(prog, init_cmd, term, CHAKAI_TERM_DEFAULT);
+}
+
+int chakai_run_ex(const ChakaiProgram *prog, const ChakaiOptions *opts)
+{
+    ChakaiTermMode mode = CHAKAI_TERM_DEFAULT;
+    ChakaiInitCmdFn init_cmd = NULL;
+
+    if (opts != NULL) {
+        mode = opts->term_mode;
+        init_cmd = opts->init_cmd;
+    }
+    if (mode != CHAKAI_TERM_DEFAULT && mode != CHAKAI_TERM_CONTROLLING_TTY) {
+        return CHAKAI_ERR_ARG; /* nothing runs; the app still owns the model */
+    }
+    return run_impl(prog, init_cmd, NULL, mode);
 }

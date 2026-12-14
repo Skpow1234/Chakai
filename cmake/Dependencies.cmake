@@ -4,7 +4,7 @@
 # -DFETCHCONTENT_SOURCE_DIR_KUCHI=... / -DFETCHCONTENT_SOURCE_DIR_IRODORI=...
 include(FetchContent)
 
-set(KUCHI_TAG "v0.1.0" CACHE STRING "Kuchi git tag to fetch (use a vX.Y.Z tag once released)")
+set(KUCHI_TAG "v0.2.0" CACHE STRING "Kuchi git tag to fetch (use a vX.Y.Z tag once released)")
 FetchContent_Declare(kuchi
   GIT_REPOSITORY https://github.com/Skpow1234/Kuchi.git
   GIT_TAG        ${KUCHI_TAG})

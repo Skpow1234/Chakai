@@ -14,6 +14,8 @@
  * chakai_now_ms) and a program can return a command from its start-up
  * (chakai_run_with_init_cmd); the update-only mutation rule and the view
  * allocation policy are documented in docs/contract.md.
+ * v0.3.1 (additive patch release): ChakaiOptions + chakai_run_ex, with a terminal mode that can
+ * open the controlling terminal (needs Kuchi >= v0.2.0) so a program fed by a pipe can run.
  */
 #ifndef CHAKAI_CHAKAI_H
 #define CHAKAI_CHAKAI_H
@@ -31,7 +33,7 @@ extern "C" {
 /* Keep in sync with project(Chakai VERSION ...) in CMakeLists.txt (checked at configure time). */
 #define CHAKAI_VERSION_MAJOR 0
 #define CHAKAI_VERSION_MINOR 3
-#define CHAKAI_VERSION_PATCH 0
+#define CHAKAI_VERSION_PATCH 1
 
 /* Largest frame (bytes) a view may produce; longer output fails with CHAKAI_ERR_TOO_LONG. */
 #define CHAKAI_MAX_FRAME_LEN ((size_t)1048576)
@@ -291,6 +293,43 @@ typedef void (*ChakaiInitCmdFn)(void *model, ChakaiCmd *out_cmd);
  * -Wmissing-field-initializers warnings.
  */
 int chakai_run_with_init_cmd(const ChakaiProgram *prog, ChakaiInitCmdFn init_cmd, KuchiTerm *term);
+
+/*
+ * Run options (v0.3.1, experimental; the names are provisional). A zero-initialized
+ * ChakaiOptions (`ChakaiOptions o = {0};`) is exactly today's behavior, and so is a NULL
+ * options pointer. Fields are only ever appended, so a zero-initialized struct keeps
+ * its meaning in later releases.
+ */
+typedef enum {
+    CHAKAI_TERM_DEFAULT = 0,        /* open the terminal like chakai_run does (kuchi_open: stdin and
+                                       stdout must be terminals) */
+    CHAKAI_TERM_CONTROLLING_TTY = 1 /* open the process's controlling terminal (kuchi_open_ex with
+                                       KUCHI_OPEN_CONTROLLING_TTY, Kuchi >= v0.2.0): the UI and the input
+                                       use it, while stdin / stdout may be pipes or files and are never
+                                       touched */
+} ChakaiTermMode;
+
+typedef struct ChakaiOptions {
+    ChakaiTermMode  term_mode; /* 0 = CHAKAI_TERM_DEFAULT */
+    ChakaiInitCmdFn init_cmd;  /* start-up command, as for chakai_run_with_init_cmd; NULL = none */
+} ChakaiOptions;
+
+/*
+ * chakai_run with options (v0.3.1). Chakai opens, uses and closes the terminal itself, in the
+ * mode given by opts->term_mode; everything else (alternate screen, loop order, ticks, model
+ * lifetime, restore on every path) is as for chakai_run, and the start-up command is the one of
+ * chakai_run_with_init_cmd. chakai_run_ex(prog, NULL) and chakai_run_ex(prog, &zero_options)
+ * are exactly chakai_run(prog, NULL).
+ *
+ * CHAKAI_ERR_ARG (neither init nor free_model runs, the app still owns the model): invalid
+ * program, or opts->term_mode is not a ChakaiTermMode value. CHAKAI_ERR_TERM (same rules): the
+ * terminal could not be opened, which in controlling-tty mode includes "this process has no
+ * controlling terminal". Chakai never exits the process and never prints.
+ *
+ * The options do not carry a caller-owned terminal in v0.3.1 (an open item in docs/contract.md);
+ * a caller that opened its own KuchiTerm still uses chakai_run / chakai_run_with_init_cmd.
+ */
+int chakai_run_ex(const ChakaiProgram *prog, const ChakaiOptions *opts);
 
 #ifdef __cplusplus
 }

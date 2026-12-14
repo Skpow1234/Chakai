@@ -60,7 +60,7 @@ They are resolved with CMake `FetchContent` by git tag. `cmake/Dependencies.cmak
 ```cmake
 # cmake/Dependencies.cmake
 include(FetchContent)
-set(KUCHI_TAG "v0.1.0" CACHE STRING "Kuchi git tag to fetch (use a vX.Y.Z tag once released)")
+set(KUCHI_TAG "v0.2.0" CACHE STRING "Kuchi git tag to fetch (use a vX.Y.Z tag once released)")
 FetchContent_Declare(kuchi
   GIT_REPOSITORY https://github.com/Skpow1234/Kuchi.git
   GIT_TAG        ${KUCHI_TAG})
@@ -74,10 +74,11 @@ FetchContent_MakeAvailable(irodori) # provides Irodori::irodori
 ```
 
 - One CACHE variable per dependency: `KUCHI_TAG`, `IRODORI_TAG`. Override on
-  the command line, e.g. `-DKUCHI_TAG=v0.1.0`.
+  the command line, e.g. `-DKUCHI_TAG=v0.2.0`.
 - **Bootstrap rule:** until the first tag of a dependency exists, the default
   pin is `main`. This is temporary; switch the default to the tag as soon as it
-  exists. Both `v0.1.0` tags exist, so the defaults are `v0.1.0`.
+  exists. The pinned tags exist: Kuchi `v0.2.0` (the first with `kuchi_open_ex`, needed since Chakai v0.3.1) and
+Irodori `v0.1.0`.
 - **Private upstream repos:** `FetchContent` needs git to be able to clone Kuchi and
   Irodori. If they are not public, an anonymous container (the Podman image, a CI runner)
   cannot clone them; clone the tags next to the repo (or inside an ignored `build-*`
@@ -144,8 +145,8 @@ Upstream headers (and, for Irodori, the real code) are fetched at the pinned tag
 
 | Tier | CTest label | Needs | Tests |
 |------|-------------|-------|-------|
-| Unit | `unit` | no terminal, no network peers | update/view loop, quit/timeout/resize handling, command constructors, view buffer, tick (timing on a virtual clock, poll timeouts, the pending-tick table), batch, the color-level mapping and styled view text, all driven through `kuchi_fake` (plus `test_clock` for the real clock); since M2 also message timestamps, the start-up command, the update pure paths (including the demos' `update()` called directly), the allocation-counting `test_view_alloc` (GNU ld `--wrap`, Linux), the source audit `audit.*` and the compile-time `lint.*` checks |
-| Integration | `integration` | real Kuchi and a real tty | the demos (`counter` and `static_menu`) run through the real runtime; `test_counter_pty` and `test_demos_pty` create their own pseudo-terminal, so they need no tty on the host (Linux only); since M2 also the short soak (`test_soak_pty.short`, 20 s) and its leak control run (12 s) |
+| Unit | `unit` | no terminal, no network peers | update/view loop, quit/timeout/resize handling, command constructors, view buffer, tick (timing on a virtual clock, poll timeouts, the pending-tick table), batch, the color-level mapping and styled view text, all driven through `kuchi_fake` (plus `test_clock` for the real clock); since M2 also message timestamps, the start-up command, the update pure paths (including the demos' `update()` called directly), the allocation-counting `test_view_alloc` (GNU ld `--wrap`, Linux), the source audit `audit.*` and the compile-time `lint.*` checks; since v0.3.1 also `test_run_ex` (run options and the controlling-terminal mode against the fake) |
+| Integration | `integration` | real Kuchi and a real tty | the demos (`counter` and `static_menu`) run through the real runtime; `test_counter_pty` and `test_demos_pty` create their own pseudo-terminal, so they need no tty on the host (Linux only); since M2 also the short soak (`test_soak_pty.short`, 20 s) and its leak control run (12 s); since v0.3.1 also `test_pipe_pty` (3 scenarios: `chakai_run_ex` in controlling-tty mode with stdin and stdout as pipes, the default mode failing on pipes, and no controlling terminal) |
 | Soak | `soak` | real Kuchi, a pty, 30+ minutes | `test_soak_pty.full`, only registered with `-DCHAKAI_SOAK_SECONDS=<n>`; never part of `unit` or `integration` |
 
 Run them with `ctest -L unit` and `ctest -L integration`. Each `TEST(...)` case of a
@@ -196,11 +197,16 @@ comes from the fetched Kuchi tag, so there is no drift.
 
 | Fake | Replaces upstream behavior | Minimal subset it must provide | Path |
 |------|----------------------------|--------------------------------|------|
-| `kuchi_fake` | In-memory Kuchi: a scripted queue of key / resize events (plus timeouts, early wake-ups and poll errors) goes in; events can be given an arrival time on a virtual clock that `kuchi_poll` advances and that stands in for Chakai's real clock, and every poll's timeout is logged, so tick timing is tested without sleeping; presented frames are captured; open / close / alt-screen calls are recorded in a call log; open, enter-alt and present failures can be injected | The Kuchi functions Chakai's runtime calls: `kuchi_open` / `kuchi_close` (open / restore), `kuchi_poll` (poll event), `kuchi_present`, `kuchi_size`, `kuchi_color_level` (caps); plus `kuchi_enter_alt` / `kuchi_leave_alt` (the runtime calls them) | `tests/fakes/kuchi_fake.c` (+ `kuchi_fake.h` for the test-side script/inspect API) |
+| `kuchi_fake` | In-memory Kuchi: a scripted queue of key / resize events (plus timeouts, early wake-ups and poll errors) goes in; events can be given an arrival time on a virtual clock that `kuchi_poll` advances and that stands in for Chakai's real clock, and every poll's timeout is logged, so tick timing is tested without sleeping; presented frames are captured; open / close / alt-screen calls are recorded in a call log; open, controlling-terminal open, enter-alt and present failures can be injected | The Kuchi functions Chakai's runtime calls: `kuchi_open` / `kuchi_open_ex` / `kuchi_close` (open / restore), `kuchi_poll` (poll event), `kuchi_present`, `kuchi_size`, `kuchi_color_level` (caps); plus `kuchi_enter_alt` / `kuchi_leave_alt` (the runtime calls them) | `tests/fakes/kuchi_fake.c` (+ `kuchi_fake.h` for the test-side script/inspect API) |
 
-Planned with the controlling-terminal option (patch release v0.3.1, not implemented): `kuchi_fake` also provides `kuchi_open_ex`, recording the
-flags it was given (`KUCHI_OPEN_CONTROLLING_TTY`) and able to fail the open, so the new entry point is unit-tested without a
-terminal; the real path is covered by an `integration` test with stdin from a pipe.
+Since the controlling-terminal option (patch release v0.3.1), `kuchi_fake` also provides `kuchi_open_ex`: it logs the
+call (`open_ex`), records the flags it was given (`kuchi_fake_last_open_flags`, `kuchi_fake_open_ex_count`;
+`kuchi_fake_open_count` still counts only `kuchi_open`), can fail the controlling-terminal open
+(`kuchi_fake_fail_open_ex`), and models stdin / stdout being pipes (`kuchi_fake_set_stdio_is_tty(0)`: `kuchi_open`
+then fails with `KUCHI_ERR_NOT_TTY` while the controlling-terminal open still works). Flags 0 (or NULL options)
+behave like `kuchi_open`; `KUCHI_OPEN_FDS` is refused (Chakai does not use it). So the new entry point is unit-tested
+without a terminal (`test_run_ex`); the real path is covered by an `integration` test (`test_pipe_pty`) that runs
+`tests/pipe_app.c` with stdin and stdout redirected to pipes and a pseudo-terminal as the controlling terminal.
 
 When the script runs out, a blocking `kuchi_poll` returns `KUCHI_ERR_IO` (closed input), so a program that
 forgets to quit fails instead of hanging; a poll with a finite timeout (a pending tick) lets virtual time pass

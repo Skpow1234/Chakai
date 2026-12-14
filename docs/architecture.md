@@ -78,7 +78,7 @@ void chakai_cmd_none(ChakaiCmd *c);
 void chakai_cmd_quit(ChakaiCmd *c);
 void chakai_cmd_tick(ChakaiCmd *c, int every_ms); /* v0.2.0: int chakai_cmd_tick(c, id, after_ms), one-shot */
 /* v0.3.0 adds: ChakaiMsg.time_ms, int64_t chakai_now_ms(void), chakai_run_with_init_cmd(prog, init_cmd, term) */
-/* decided for v0.3.1, not released (names provisional): ChakaiOptions + chakai_run_ex(prog, &options), see contract.md */
+/* v0.3.1 adds (names provisional): ChakaiOptions + ChakaiTermMode + chakai_run_ex(prog, &options), see contract.md */
 ```
 
 ### Runtime sketch
@@ -114,7 +114,7 @@ minimal subset `kuchi_fake` must provide (see [development.md](development.md#fa
 
 | Need | Kuchi function |
 |------|----------------|
-| Open / restore the terminal | `kuchi_open`, `kuchi_close`, `kuchi_enter_alt`, `kuchi_leave_alt` (all used in M0); planned for v0.3.1: `kuchi_open_ex` for the controlling-terminal option (Kuchi >= v0.2.0, not released in Chakai yet) |
+| Open / restore the terminal | `kuchi_open`, `kuchi_close`, `kuchi_enter_alt`, `kuchi_leave_alt` (all used in M0); since v0.3.1: `kuchi_open_ex` for the controlling-terminal option (Kuchi >= v0.2.0) |
 | Wait for an event (key / resize), or for the next tick | `kuchi_poll` (timeout = time to the earliest pending tick, -1 if none) |
 | Present a frame | `kuchi_present` |
 | Terminal size | `kuchi_size` (via `chakai_view_size`) |

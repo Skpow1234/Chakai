@@ -5,14 +5,37 @@ policy in [docs/contract.md](docs/contract.md#versioning).
 
 ## [Unreleased]
 
-- Docs only (no code): a decision is recorded for the additive patch release **v0.3.1** (not M3 / v0.4.0, which
-  stays "Extension points"): an experimental options struct (`ChakaiOptions`, provisional names) with a
-  terminal-mode field and the start-up command, and a new entry point (`chakai_run_ex`) that can open the
-  controlling terminal through Kuchi's `kuchi_open_ex`, so a program can run when stdin / stdout are pipes (first
-  consumer: Yomi, which passes its initial command together with the terminal mode). It changes no existing API
-  (`chakai_run` and `chakai_run_with_init_cmd` stay unchanged) and raises the Kuchi pin from v0.1.0 to v0.2.0 in
-  that release. Nothing is implemented or tagged yet. See `docs/contract.md`, `docs/milestones.md`,
-  `docs/roadmap.md` and `docs/relations.md`.
+## [0.3.1] - 2026-12-14
+
+Additive patch release (no break: `chakai_run`, `chakai_run_with_init_cmd` and every other existing signature and
+behavior are unchanged, and the 0.3.0 tests pass unmodified). It is not part of M3 / v0.4.0, which stays
+"Extension points".
+
+- Controlling-terminal option (experimental, provisional names), requested by Yomi (`cmd | yomi`):
+  - `ChakaiOptions { ChakaiTermMode term_mode; ChakaiInitCmdFn init_cmd; }` and
+    `int chakai_run_ex(const ChakaiProgram *prog, const ChakaiOptions *opts)`. Zero-initialized options (or a NULL
+    pointer) are exactly `chakai_run(prog, NULL)`. `init_cmd` is the start-up command of
+    `chakai_run_with_init_cmd`; both older entry points and the new one share one internal run path.
+  - `ChakaiTermMode`: `CHAKAI_TERM_DEFAULT` (= 0, `kuchi_open` semantics) and `CHAKAI_TERM_CONTROLLING_TTY`
+    (`kuchi_open_ex` with `KUCHI_OPEN_CONTROLLING_TTY`: the UI and the input use the controlling terminal while
+    stdin / stdout may be pipes and are never touched).
+  - Failure: a controlling terminal that cannot be opened returns `CHAKAI_ERR_TERM` (nothing runs, not even the
+    start-up command, the app keeps the model); an unknown `term_mode` returns `CHAKAI_ERR_ARG`. Chakai never
+    exits the process. The options carry no caller-owned terminal (left open, see `docs/contract.md`).
+- Requires: the Kuchi pin (`KUCHI_TAG`) is raised from v0.1.0 to v0.2.0 (`kuchi_open_ex`); Irodori stays v0.1.0.
+- Version macros and CMake VERSION are 0.3.1.
+- Tests: `kuchi_fake` gained `kuchi_open_ex` (logs `open_ex`, records the flags, `kuchi_fake_fail_open_ex`,
+  `kuchi_fake_set_stdio_is_tty`); 22 new `unit` cases in `tests/test_run_ex.c` (239 in total: default mode
+  identical to `chakai_run`, controlling-tty mode and its flag, pipes, open failures, nothing runs on failure,
+  start-up command once, NULL / invalid options, zero-option regression) and 3 new `integration` cases in
+  `tests/test_pipe_pty.c` (18 in total) that run `tests/pipe_app.c` through `chakai_run_ex` on the real Kuchi with
+  stdin and stdout as pipes and a pseudo-terminal as the controlling terminal.
+- Docs: `docs/contract.md` moves the option from planned to implemented (names stay provisional);
+  `docs/milestones.md`, `docs/roadmap.md` (row Done), `docs/relations.md`, `docs/development.md`,
+  `docs/architecture.md` and the README follow.
+- Not covered: MSVC / Windows was not built or run (Kuchi's `CONIN$` / `CONOUT$` path is not exercised), and no
+  real terminal emulator was tried by hand. Verified with gcc 15 in Podman (Debug `-Werror`, Release with
+  `-D_FORTIFY_SOURCE=2`, ASan + UBSan) against the real Kuchi v0.2.0 and Irodori v0.1.0 tags.
 
 ## [0.3.0] - 2026-12-14
 

@@ -57,12 +57,16 @@ int  kuchi_fake_poll_timeout_at(size_t i);           /* timeout_ms of the i-th k
 void kuchi_fake_set_size(int cols, int rows);        /* default 80x24 */
 void kuchi_fake_set_color_level(KuchiColorLevel lvl);
 void kuchi_fake_fail_open(int code);                 /* kuchi_open returns code */
+void kuchi_fake_fail_open_ex(int code);               /* kuchi_open_ex with KUCHI_OPEN_CONTROLLING_TTY returns code */
+void kuchi_fake_set_stdio_is_tty(int is_tty);        /* default 1; 0 = stdin / stdout are pipes: kuchi_open (and kuchi_open_ex with no flags) fail with KUCHI_ERR_NOT_TTY, the controlling-tty open does not */
 void kuchi_fake_fail_enter_alt(int code);            /* kuchi_enter_alt returns code */
 void kuchi_fake_fail_present(int nth, int code);     /* nth kuchi_present call (1-based) returns code */
 
 /* ---- inspection ---- */
 int  kuchi_fake_open_count(void);
 int  kuchi_fake_close_count(void);
+int  kuchi_fake_open_ex_count(void);               /* kuchi_open_ex calls (kuchi_fake_open_count counts only kuchi_open) */
+int  kuchi_fake_last_open_flags(void);              /* flags of the last kuchi_open_ex (0 for NULL options), -1 if none */
 int  kuchi_fake_enter_alt_count(void);
 int  kuchi_fake_leave_alt_count(void);
 int  kuchi_fake_poll_count(void);
@@ -79,7 +83,7 @@ int64_t chakai_clock_ms(void);
 /*
  * Call log: space-separated tags in call order, e.g.
  *   "open alt present poll present poll unalt close"
- * Fake tags: open alt unalt close poll present. Tests append their own with
+ * Fake tags: open open_ex alt unalt close poll present. Tests append their own with
  * kuchi_fake_note().
  */
 const char *kuchi_fake_log(void);

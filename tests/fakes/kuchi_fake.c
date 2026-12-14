@@ -40,7 +40,8 @@ static size_t g_log_len;
 
 static int g_cols, g_rows;
 static KuchiColorLevel g_color;
-static int g_open_rc, g_enter_alt_rc;
+static int g_open_rc, g_open_ex_rc, g_enter_alt_rc;
+static int g_stdio_tty, g_open_exs, g_last_open_flags;
 static int g_present_fail_nth, g_present_fail_code;
 static int g_opens, g_closes, g_enters, g_leaves, g_polls, g_presents;
 static int g_last_timeout;
@@ -88,6 +89,10 @@ void kuchi_fake_reset(void)
     g_rows = 24;
     g_color = KUCHI_COLOR_TRUE;
     g_open_rc = KUCHI_OK;
+    g_open_ex_rc = KUCHI_OK;
+    g_stdio_tty = 1;
+    g_open_exs = 0;
+    g_last_open_flags = -1;
     g_enter_alt_rc = KUCHI_OK;
     g_present_fail_nth = 0;
     g_present_fail_code = 0;
@@ -203,6 +208,16 @@ void kuchi_fake_fail_open(int code)
     g_open_rc = code;
 }
 
+void kuchi_fake_fail_open_ex(int code)
+{
+    g_open_ex_rc = code;
+}
+
+void kuchi_fake_set_stdio_is_tty(int is_tty)
+{
+    g_stdio_tty = is_tty;
+}
+
 void kuchi_fake_fail_enter_alt(int code)
 {
     g_enter_alt_rc = code;
@@ -216,6 +231,8 @@ void kuchi_fake_fail_present(int nth, int code)
 
 int kuchi_fake_open_count(void)       { return g_opens; }
 int kuchi_fake_close_count(void)      { return g_closes; }
+int kuchi_fake_open_ex_count(void)    { return g_open_exs; }
+int kuchi_fake_last_open_flags(void)  { return g_last_open_flags; }
 int kuchi_fake_enter_alt_count(void)  { return g_enters; }
 int kuchi_fake_leave_alt_count(void)  { return g_leaves; }
 int kuchi_fake_poll_count(void)       { return g_polls; }
@@ -239,15 +256,17 @@ size_t kuchi_fake_frame_len(size_t i)
 /* The Kuchi functions Chakai calls (real signatures from <kuchi/kuchi.h>).              */
 /* ------------------------------------------------------------------------------------ */
 
-int kuchi_open(KuchiTerm **out)
+/* The state checks shared by kuchi_open and kuchi_open_ex; c is the injected failure. */
+static int open_common(KuchiTerm **out, int rc, int needs_stdio_tty)
 {
-    kuchi_fake_note("open");
-    g_opens++;
     if (out == NULL) {
         return KUCHI_ERR_ARG;
     }
-    if (g_open_rc != KUCHI_OK) {
-        return g_open_rc;
+    if (rc != KUCHI_OK) {
+        return rc;
+    }
+    if (needs_stdio_tty && !g_stdio_tty) {
+        return KUCHI_ERR_NOT_TTY; /* like the real one when stdin / stdout is a pipe */
     }
     if (g_is_open) {
         return KUCHI_ERR_STATE; /* one terminal per process, like the real one */
@@ -255,6 +274,31 @@ int kuchi_open(KuchiTerm **out)
     g_is_open = 1;
     *out = &g_term;
     return KUCHI_OK;
+}
+
+int kuchi_open(KuchiTerm **out)
+{
+    kuchi_fake_note("open");
+    g_opens++;
+    return open_common(out, g_open_rc, 1);
+}
+
+/* flags 0 (or opts == NULL) behaves like kuchi_open; KUCHI_OPEN_CONTROLLING_TTY ignores the
+   stdin / stdout state (g_stdio_tty); KUCHI_OPEN_FDS is not used by Chakai and is refused. */
+int kuchi_open_ex(KuchiTerm **out, const KuchiOpenOptions *opts)
+{
+    const unsigned flags = opts != NULL ? opts->flags : 0u;
+
+    kuchi_fake_note("open_ex");
+    g_open_exs++;
+    g_last_open_flags = (int)flags;
+    if (flags == 0u) {
+        return open_common(out, g_open_rc, 1);
+    }
+    if (flags != KUCHI_OPEN_CONTROLLING_TTY) {
+        return KUCHI_ERR_ARG;
+    }
+    return open_common(out, g_open_ex_rc, 0);
 }
 
 void kuchi_close(KuchiTerm *t)

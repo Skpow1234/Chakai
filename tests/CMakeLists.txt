@@ -62,6 +62,9 @@ chakai_add_unit_test(test_update_pure)
 chakai_add_unit_test(test_counter_update)
 chakai_add_unit_test(test_menu_update)
 
+# v0.3.1: the controlling-terminal option (ChakaiOptions, chakai_run_ex)
+chakai_add_unit_test(test_run_ex)
+
 # The view allocation policy is enforced with an allocation-counting interposer: GNU ld's --wrap
 # routes every malloc / calloc / realloc / free reference of the test executable (Chakai, Irodori,
 # the fake and the test) through counters. GNU/Linux only.
@@ -145,6 +148,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND TARGET co
   add_test(NAME test_demos_pty.counter_styled
            COMMAND test_demos_pty $<TARGET_FILE:counter> counter_styled)
   set_tests_properties(test_demos_pty.counter_styled PROPERTIES LABELS integration TIMEOUT 60)
+
+  # v0.3.1: chakai_run_ex on the controlling terminal while stdin / stdout are pipes (`cmd | app`).
+  add_executable(pipe_app pipe_app.c)
+  target_link_libraries(pipe_app PRIVATE chakai)
+  chakai_configure_target(pipe_app)
+  add_executable(test_pipe_pty test_pipe_pty.c)
+  chakai_configure_target(test_pipe_pty)
+  if(CHAKAI_UTIL_LIBRARY)
+    target_link_libraries(test_pipe_pty PRIVATE ${CHAKAI_UTIL_LIBRARY})
+  endif()
+  add_dependencies(test_pipe_pty pipe_app)
+  foreach(_scenario ui_on_the_controlling_terminal default_mode_fails_on_pipes
+                    no_controlling_terminal)
+    add_test(NAME test_pipe_pty.${_scenario}
+             COMMAND test_pipe_pty $<TARGET_FILE:pipe_app> ${_scenario})
+    set_tests_properties(test_pipe_pty.${_scenario} PROPERTIES LABELS integration TIMEOUT 60)
+  endforeach()
 endif()
 
 # M2: soak. soak_app is a long-running Chakai program; soak_pty drives it in a pseudo-terminal
