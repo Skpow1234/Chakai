@@ -178,7 +178,7 @@ Irodori fetched at the pinned tag.
 
 ## Podman
 
-Containerfile: `Containerfile` (gcc 14, cmake, ninja, gdb). Build once:
+Containerfile: `Containerfile` (gcc 15, cmake, ninja, gdb). Build once:
 
 ```powershell
 podman build -t chakai-dev -f Containerfile .
